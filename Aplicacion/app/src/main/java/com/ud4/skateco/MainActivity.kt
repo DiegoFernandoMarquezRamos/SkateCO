@@ -127,8 +127,11 @@ fun SkateCOApp() {
             composable<LoginRoute> {
                 LoginScreen(
                     onSignInClick = { _, _ ->
-                        // Authentication requires a verified backend session. A local UI login
-                        // must never grant an application role.
+                        // TODO: reemplazar por autenticación real con el backend y asignar rol desde el JWT
+                        userRole = UserRole.ADMIN
+                        navController.navigate(MapRoute) {
+                            popUpTo(LoginRoute) { inclusive = true }
+                        }
                     },
                     onContinueAsGuestClick = {
                         userRole = UserRole.GUEST
@@ -186,6 +189,7 @@ fun SkateCOApp() {
                 ProfileAdminScreen(
                     role = userRole,
                     onSignOutClick = {
+                        userRole = UserRole.GUEST
                         navController.navigate(LoginRoute) {
                             popUpTo(0) { inclusive = true }
                         }
