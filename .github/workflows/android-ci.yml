@@ -2,8 +2,16 @@ name: Android CI
 
 on:
   pull_request:
+    branches: [main]
+    paths:
+      - "Aplicacion/**"
+      - ".github/workflows/android-ci.yml"
   push:
     branches: [main]
+    paths:
+      - "Aplicacion/**"
+      - ".github/workflows/android-ci.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,10 +24,10 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
-          cache: gradle
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
       - name: Grant execute permission
         run: chmod +x Aplicacion/gradlew
       - name: Run unit tests
         working-directory: Aplicacion
-        run: ./gradlew test
+        run: ./gradlew test --no-daemon
