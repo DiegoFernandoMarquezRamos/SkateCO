@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -26,7 +27,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.ud4.skateco.data.session.SessionManager
+import com.ud4.skateco.domain.model.UserRole
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import com.ud4.skateco.ui.screens.CreateSpotScreen
 import com.ud4.skateco.ui.screens.LoginScreen
 import com.ud4.skateco.ui.screens.MapScreen
@@ -37,8 +41,6 @@ import com.ud4.skateco.ui.theme.SCOTheme
 import com.ud4.skateco.ui.theme.TextMuted
 import com.ud4.skateco.ui.theme.UrethaneLime
 import kotlinx.serialization.Serializable
-
-enum class UserRole { GUEST, USER, ADMIN }
 
 // ── Rutas de navegación ──────────────────────────────────────
 @Serializable object LoginRoute
@@ -61,21 +63,26 @@ val bottomNavItems = listOf(
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var sessionManager: SessionManager
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             SCOTheme {
-                SkateCOApp()
+                SkateCOApp(sessionManager = sessionManager)
             }
         }
     }
 }
 
 @Composable
-fun SkateCOApp() {
+fun SkateCOApp(sessionManager: SessionManager) {
     val navController = rememberNavController()
-    var userRole by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(UserRole.GUEST) }
+    val sessionState by sessionManager.sessionState.collectAsStateWithLifecycle()
+    val userRole = sessionState.role
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
 
@@ -129,15 +136,7 @@ fun SkateCOApp() {
             // 1️⃣ Login → entra al Mapa tras iniciar sesión o como invitado
             composable<LoginRoute> {
                 LoginScreen(
-                    onSignInClick = { _, _ ->
-                        // TODO: reemplazar por autenticación real con el backend y asignar rol desde el JWT
-                        userRole = UserRole.ADMIN
-                        navController.navigate(MapRoute) {
-                            popUpTo(LoginRoute) { inclusive = true }
-                        }
-                    },
-                    onContinueAsGuestClick = {
-                        userRole = UserRole.GUEST
+                    onAuthenticated = {
                         navController.navigate(MapRoute) {
                             popUpTo(LoginRoute) { inclusive = true }
                         }
@@ -181,18 +180,14 @@ fun SkateCOApp() {
             composable<CreateSpotRoute> {
                 CreateSpotScreen(
                     onBackClick = { navController.popBackStack() },
-                    onSaveSpotClick = { _, _, _, _ ->
-                        navController.popBackStack()
-                    }
+                    onSpotSaved = { navController.popBackStack() }
                 )
             }
 
             // 5️⃣ Perfil y Administración
             composable<ProfileRoute> {
                 ProfileAdminScreen(
-                    role = userRole,
                     onSignOutClick = {
-                        userRole = UserRole.GUEST
                         navController.navigate(LoginRoute) {
                             popUpTo(0) { inclusive = true }
                         }

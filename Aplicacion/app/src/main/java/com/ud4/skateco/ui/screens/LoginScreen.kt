@@ -27,7 +27,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ud4.skateco.ui.theme.*
+import com.ud4.skateco.ui.viewmodel.LoginUiState
+import com.ud4.skateco.ui.viewmodel.LoginViewModel
 
 /**
  * VISTA-01: Autenticación y Acceso (Login / Gateway)
@@ -35,12 +39,39 @@ import com.ud4.skateco.ui.theme.*
  */
 @Composable
 fun LoginScreen(
-    onSignInClick: (String, String) -> Unit = { _, _ -> },
-    onContinueAsGuestClick: () -> Unit = {},
-    onForgotPasswordClick: () -> Unit = {}
+    onAuthenticated: () -> Unit = {},
+    onForgotPasswordClick: () -> Unit = {},
+    viewModel: LoginViewModel = hiltViewModel()
 ) {
-    var email by rememberSaveable { mutableStateOf("skater@email.com") }
-    var password by rememberSaveable { mutableStateOf("") }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(uiState.authenticatedRole, uiState.isGuest) {
+        if (uiState.authenticatedRole != null || uiState.isGuest) {
+            onAuthenticated()
+        }
+    }
+
+    LoginScreenContent(
+        uiState = uiState,
+        onEmailChanged = viewModel::onEmailChanged,
+        onPasswordChanged = viewModel::onPasswordChanged,
+        onSignInClick = viewModel::signIn,
+        onContinueAsGuestClick = viewModel::continueAsGuest,
+        onForgotPasswordClick = onForgotPasswordClick
+    )
+}
+
+@Composable
+internal fun LoginScreenContent(
+    uiState: LoginUiState,
+    onEmailChanged: (String) -> Unit,
+    onPasswordChanged: (String) -> Unit,
+    onSignInClick: () -> Unit,
+    onContinueAsGuestClick: () -> Unit,
+    onForgotPasswordClick: () -> Unit
+) {
+    val email = uiState.email
+    val password = uiState.password
     var isPasswordVisible by rememberSaveable { mutableStateOf(false) }
     var keepSignedIn by rememberSaveable { mutableStateOf(true) }
 
@@ -118,7 +149,7 @@ fun LoginScreen(
                     )
                     OutlinedTextField(
                         value = email,
-                        onValueChange = { email = it },
+                        onValueChange = onEmailChanged,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         leadingIcon = {
@@ -154,7 +185,7 @@ fun LoginScreen(
                     )
                     OutlinedTextField(
                         value = password,
-                        onValueChange = { password = it },
+                        onValueChange = onPasswordChanged,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         leadingIcon = {
@@ -226,12 +257,21 @@ fun LoginScreen(
                         }
                     }
 
+                    uiState.errorMessage?.let { error ->
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DangerRed
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(20.dp))
 
                     // Botón Principal Sign In
                     Button(
-                        onClick = { onSignInClick(email, password) },
-                        enabled = false,
+                        onClick = onSignInClick,
+                        enabled = !uiState.isLoading && uiState.isEmailValid && password.isNotBlank(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
@@ -241,11 +281,19 @@ fun LoginScreen(
                             contentColor = LimeOnContainer
                         )
                     ) {
-                        Text(
-                            text = "SIGN IN  ➔",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Black
-                        )
+                        if (uiState.isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = LimeOnContainer,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text(
+                                text = "SIGN IN  ➔",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
                     }
                 }
             }
@@ -310,6 +358,13 @@ fun LoginScreen(
 @Composable
 fun LoginScreenPreview() {
     SCOTheme {
-        LoginScreen()
+        LoginScreenContent(
+            uiState = LoginUiState(),
+            onEmailChanged = {},
+            onPasswordChanged = {},
+            onSignInClick = {},
+            onContinueAsGuestClick = {},
+            onForgotPasswordClick = {}
+        )
     }
 }

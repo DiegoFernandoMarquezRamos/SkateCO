@@ -28,7 +28,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ud4.skateco.ui.theme.*
+import com.ud4.skateco.ui.viewmodel.SpotDetailUiState
+import com.ud4.skateco.ui.viewmodel.SpotDetailViewModel
 
 // Modelo Mock detallado del Spot según base_de_datos_SCO.sql
 data class MockSpotDetail(
@@ -59,29 +63,69 @@ fun SpotDetailScreen(
     onBackClick: () -> Unit = {},
     onNavigateClick: () -> Unit = {},
     onReportClick: () -> Unit = {},
+    onValidateGpsClick: () -> Unit = {},
+    viewModel: SpotDetailViewModel = hiltViewModel()
+) {
+    LaunchedEffect(spotId) {
+        viewModel.loadSpot(spotId)
+    }
+    val detailState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    SpotDetailScreenContent(
+        spotId = spotId,
+        detailState = detailState,
+        onBackClick = onBackClick,
+        onNavigateClick = onNavigateClick,
+        onReportClick = onReportClick,
+        onValidateGpsClick = onValidateGpsClick
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SpotDetailScreenContent(
+    spotId: String,
+    detailState: SpotDetailUiState,
+    onBackClick: () -> Unit = {},
+    onNavigateClick: () -> Unit = {},
+    onReportClick: () -> Unit = {},
     onValidateGpsClick: () -> Unit = {}
 ) {
     var isBookmarked by rememberSaveable { mutableStateOf(false) }
     var hasValidatedGps by rememberSaveable { mutableStateOf(false) }
 
-    // Datos semilla mockeados acordes con base_de_datos_SCO.sql
-    val spot = remember {
-        MockSpotDetail(
-            id = spotId,
-            name = "Plaza de Colón",
-            description = "Mítico spot de street en el centro de Madrid. Suelo de granito ultraliso con bordillos encerados, caída limpia y bancos de doble altura. Zona concurrida, mejor patinar a partir de las 20:00 h.",
-            groundState = "LISO",
-            creatorUsername = "alvaro_sk8",
-            dateCreated = "12 Nov 2026",
-            obstacles = listOf(
-                MockSpotObstacle("Bordillo / Cajón", "Granito encerado, 40cm altura"),
-                MockSpotObstacle("Escaleras", "5 escalones con caída despejada"),
-                MockSpotObstacle("Manual Pad", "Doble altura con chapa metálica"),
-                MockSpotObstacle("Plano Inclinado", "Transición suave de entrada")
-            ),
-            positiveVotes = 38,
-            totalValidations = 42
-        )
+    val roomSpot = detailState.spot
+    val spot = remember(roomSpot, spotId) {
+        if (roomSpot != null) {
+            MockSpotDetail(
+                id = roomSpot.id,
+                name = roomSpot.name,
+                description = roomSpot.description,
+                groundState = roomSpot.groundState,
+                creatorUsername = "skater_sco",
+                dateCreated = roomSpot.syncStatus.name,
+                obstacles = listOf(
+                    MockSpotObstacle(roomSpot.obstacleLabel, "Estado: ${roomSpot.groundState}")
+                ),
+                positiveVotes = roomSpot.validationCount,
+                totalValidations = roomSpot.validationCount
+            )
+        } else {
+            MockSpotDetail(
+                id = spotId,
+                name = "Plaza de Colón",
+                description = "Mítico spot de street en el centro de Madrid. Suelo de granito ultraliso con bordillos encerados, caída limpia y bancos de doble altura.",
+                groundState = "LISO",
+                creatorUsername = "alvaro_sk8",
+                dateCreated = "12 Nov 2026",
+                obstacles = listOf(
+                    MockSpotObstacle("Bordillo / Cajón", "Granito encerado, 40cm altura"),
+                    MockSpotObstacle("Escaleras", "5 escalones con caída despejada")
+                ),
+                positiveVotes = 38,
+                totalValidations = 42
+            )
+        }
     }
 
     Scaffold(
@@ -330,12 +374,13 @@ fun SpotDetailScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Botón Primario: Validar Spot (GPS)
+                        // Botón Primario: Validar Spot (GPS) - deshabilitado en modo Offline
                         Button(
                             onClick = {
                                 hasValidatedGps = !hasValidatedGps
                                 onValidateGpsClick()
                             },
+                            enabled = detailState.isOnline,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp),
@@ -353,7 +398,11 @@ fun SpotDetailScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (hasValidatedGps) "SPOT VALIDADO POR TI" else "VALIDAR SPOT (GPS)",
+                                text = when {
+                                    !detailState.isOnline -> "VALIDAR GPS (NO DISPONIBLE OFFLINE)"
+                                    hasValidatedGps -> "SPOT VALIDADO POR TI"
+                                    else -> "VALIDAR SPOT (GPS)"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Black
                             )
@@ -431,6 +480,9 @@ fun SpotDetailScreen(
 @Composable
 fun SpotDetailScreenPreview() {
     SCOTheme {
-        SpotDetailScreen()
+        SpotDetailScreenContent(
+            spotId = "spot-1",
+            detailState = SpotDetailUiState()
+        )
     }
 }

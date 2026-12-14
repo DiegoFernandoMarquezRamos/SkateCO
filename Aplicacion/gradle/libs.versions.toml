@@ -23,6 +23,8 @@ maplibre = "11.8.0"
 exifinterface = "1.4.2"
 litert = "1.2.0"
 coroutines = "1.10.2"
+retrofit = "2.11.0"
+okhttp = "4.12.0"
 
 androidJunit5 = "1.12.0.0"
 junit5 = "5.12.1"
@@ -72,6 +74,9 @@ androidx-work-testing = { group = "androidx.work", name = "work-testing", versio
 maplibre-android-sdk = { group = "org.maplibre.gl", name = "android-sdk", version.ref = "maplibre" }
 androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
+retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
+retrofit-kotlinx-serialization = { group = "com.squareup.retrofit2", name = "converter-kotlinx-serialization", version.ref = "retrofit" }
+okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 
 junit-jupiter-api = { group = "org.junit.jupiter", name = "junit-jupiter-api", version.ref = "junit5" }
 junit-jupiter-params = { group = "org.junit.jupiter", name = "junit-jupiter-params", version.ref = "junit5" }

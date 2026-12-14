@@ -24,6 +24,9 @@ interface SpotDao {
     @Query("SELECT * FROM spots WHERE id = :id")
     suspend fun getById(id: String): SpotEntity?
 
+    @Query("SELECT * FROM spots WHERE id = :id")
+    fun observeById(id: String): Flow<SpotEntity?>
+
     @Query("SELECT * FROM spots WHERE syncStatus IN ('PENDIENTE_SYNC', 'ERROR_SYNC') ORDER BY updatedAtEpochMs ASC")
     suspend fun getPendingForSync(): List<SpotEntity>
 

@@ -26,7 +26,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ud4.skateco.ui.theme.*
+import com.ud4.skateco.ui.viewmodel.CreateSpotUiState
+import com.ud4.skateco.ui.viewmodel.CreateSpotViewModel
 
 /**
  * VISTA-04: Registrar / Añadir Nuevo Spot (Create Spot Form)
@@ -36,11 +40,43 @@ import com.ud4.skateco.ui.theme.*
 @Composable
 fun CreateSpotScreen(
     onBackClick: () -> Unit = {},
-    onSaveSpotClick: (name: String, description: String, groundState: String, obstacles: Set<String>) -> Unit = { _, _, _, _ -> }
+    onSpotSaved: (String) -> Unit = {},
+    viewModel: CreateSpotViewModel = hiltViewModel()
 ) {
-    var spotName by rememberSaveable { mutableStateOf("Plaza de Colón") }
-    var spotDescription by rememberSaveable { mutableStateOf("Mítico spot con bordillos pulidos y suelo de granito en el centro.") }
-    var selectedGroundState by rememberSaveable { mutableStateOf("LISO") }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(uiState.savedSpotId) {
+        uiState.savedSpotId?.let { savedId ->
+            onSpotSaved(savedId)
+        }
+    }
+
+    CreateSpotScreenContent(
+        uiState = uiState,
+        onBackClick = onBackClick,
+        onNameChanged = viewModel::onNameChanged,
+        onDescriptionChanged = viewModel::onDescriptionChanged,
+        onGroundStateSelected = viewModel::onGroundStateSelected,
+        onToggleObstacle = viewModel::onToggleObstacle,
+        onSaveClick = { viewModel.saveSpot() }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun CreateSpotScreenContent(
+    uiState: CreateSpotUiState,
+    onBackClick: () -> Unit,
+    onNameChanged: (String) -> Unit,
+    onDescriptionChanged: (String) -> Unit,
+    onGroundStateSelected: (String) -> Unit,
+    onToggleObstacle: (String) -> Unit,
+    onSaveClick: () -> Unit
+) {
+    val spotName = uiState.name
+    val spotDescription = uiState.description
+    val selectedGroundState = uiState.groundState
+    val selectedObstacles = uiState.selectedObstacles
     var hasPhotoSelected by rememberSaveable { mutableStateOf(true) }
 
     // Catálogo inmutable de tipos_obstaculo de PostgreSQL
@@ -54,10 +90,6 @@ fun CreateSpotScreen(
             "GAP" to "Gap / Salto",
             "BOWL" to "Bowl / Transición"
         )
-    }
-
-    val selectedObstacles = remember {
-        mutableStateListOf("LEDGE", "MANUAL_PAD")
     }
 
     val groundStates = listOf(
@@ -105,14 +137,8 @@ fun CreateSpotScreen(
                         .padding(16.dp)
                 ) {
                     Button(
-                        onClick = {
-                            onSaveSpotClick(
-                                spotName,
-                                spotDescription,
-                                selectedGroundState,
-                                selectedObstacles.toSet()
-                            )
-                        },
+                        onClick = onSaveClick,
+                        enabled = !uiState.isSaving && spotName.isNotBlank(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
@@ -243,7 +269,7 @@ fun CreateSpotScreen(
             )
             OutlinedTextField(
                 value = spotName,
-                onValueChange = { spotName = it },
+                onValueChange = onNameChanged,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
                 placeholder = { Text("Ej. Plaza de Colón, DIY Vallecas...", color = TextMuted) },
@@ -269,7 +295,7 @@ fun CreateSpotScreen(
             )
             OutlinedTextField(
                 value = spotDescription,
-                onValueChange = { spotDescription = it },
+                onValueChange = onDescriptionChanged,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(110.dp),
@@ -304,7 +330,7 @@ fun CreateSpotScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { selectedGroundState = code },
+                            .clickable { onGroundStateSelected(code) },
                         color = if (isSelected) ConcreteSurfaceVariant else ConcreteSurface,
                         border = BorderStroke(
                             width = if (isSelected) 2.dp else 1.dp,
@@ -351,13 +377,7 @@ fun CreateSpotScreen(
                     val isSelected = selectedObstacles.contains(code)
                     FilterChip(
                         selected = isSelected,
-                        onClick = {
-                            if (isSelected) {
-                                selectedObstacles.remove(code)
-                            } else {
-                                selectedObstacles.add(code)
-                            }
-                        },
+                        onClick = { onToggleObstacle(code) },
                         label = {
                             Text(
                                 text = label,
@@ -439,6 +459,17 @@ fun CreateSpotScreen(
 @Composable
 fun CreateSpotScreenPreview() {
     SCOTheme {
-        CreateSpotScreen()
+        CreateSpotScreenContent(
+            uiState = CreateSpotUiState(
+                name = "Plaza de Colón",
+                description = "Mítico spot con bordillos pulidos y suelo de granito."
+            ),
+            onBackClick = {},
+            onNameChanged = {},
+            onDescriptionChanged = {},
+            onGroundStateSelected = {},
+            onToggleObstacle = {},
+            onSaveClick = {}
+        )
     }
 }
