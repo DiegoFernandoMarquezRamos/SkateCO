@@ -2,7 +2,7 @@ spring:
   application:
     name: skateco-backend
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/skateco}
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/skateco}
     username: ${DB_USER:skateco}
     password: ${DB_PASSWORD:skateco_dev}
   jpa:
