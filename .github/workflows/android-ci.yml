@@ -2,12 +2,12 @@ name: Android CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
     paths:
       - "Aplicacion/**"
       - ".github/workflows/android-ci.yml"
   push:
-    branches: [main]
+    branches: [main, dev]
     paths:
       - "Aplicacion/**"
       - ".github/workflows/android-ci.yml"
@@ -30,4 +30,4 @@ jobs:
         run: chmod +x Aplicacion/gradlew
       - name: Run unit tests
         working-directory: Aplicacion
-        run: ./gradlew test --no-daemon
+        run: ./gradlew testDebugUnitTest --no-daemon
