@@ -28,8 +28,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ud4.skateco.domain.model.UserRole
 import com.ud4.skateco.ui.theme.*
-import com.ud4.skateco.UserRole
+import com.ud4.skateco.ui.viewmodel.ProfileViewModel
 
 // Modelos Mock para Perfil y Moderación
 data class MockReportItem(
@@ -58,13 +61,47 @@ data class MockUserSpot(
 fun ProfileAdminScreen(
     role: UserRole = UserRole.GUEST,
     onSignOutClick: () -> Unit = {},
+    onSpotClick: (String) -> Unit = {},
+    viewModel: ProfileViewModel = hiltViewModel()
+) {
+    val profileState by viewModel.uiState.collectAsStateWithLifecycle()
+    val activeRole = profileState.session.role
+    val roomUserSpots = remember(profileState.userSpots) {
+        profileState.userSpots.map { spot ->
+            MockUserSpot(
+                id = spot.id,
+                name = spot.name,
+                groundState = spot.groundState,
+                obstacleLabel = spot.obstacleLabel,
+                validVotes = spot.validationCount
+            )
+        }
+    }
+
+    ProfileAdminScreenContent(
+        role = activeRole,
+        userSpots = roomUserSpots,
+        onSignOutClick = {
+            viewModel.signOut()
+            onSignOutClick()
+        },
+        onSpotClick = onSpotClick
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ProfileAdminScreenContent(
+    role: UserRole = UserRole.GUEST,
+    userSpots: List<MockUserSpot> = emptyList(),
+    onSignOutClick: () -> Unit = {},
     onSpotClick: (String) -> Unit = {}
 ) {
     var selectedTabIndex by rememberSaveable(role) { mutableStateOf(0) }
     val tabs = if (role == UserRole.ADMIN) {
-        listOf("Mis Spots (2)", "Guardados (5)", "Moderación Admin (2)")
+        listOf("Mis Spots (${userSpots.size})", "Guardados (5)", "Moderación Admin (2)")
     } else {
-        listOf("Mis Spots (2)", "Guardados (5)")
+        listOf("Mis Spots (${userSpots.size})", "Guardados (5)")
     }
 
     // Lista mockeada de reportes pendientes de moderación (ADMIN)
@@ -86,14 +123,6 @@ fun ProfileAdminScreen(
                 dateReported = "Hace 1 día",
                 status = "PENDIENTE"
             )
-        )
-    }
-
-    // Lista mockeada de spots del usuario
-    val userSpots = remember {
-        listOf(
-            MockUserSpot("spot-1", "Plaza de Colón", "LISO", "Bordillo / Cajón", 38),
-            MockUserSpot("spot-2", "Skatepark Madrid Río", "LISO", "Bowl / Transición", 78)
         )
     }
 
@@ -524,6 +553,11 @@ private fun ProfileStatItem(title: String, value: String) {
 @Composable
 fun ProfileAdminScreenPreview() {
     SCOTheme {
-        ProfileAdminScreen()
+        ProfileAdminScreenContent(
+            role = UserRole.ADMIN,
+            userSpots = listOf(
+                MockUserSpot("spot-1", "Plaza de Colón", "LISO", "Bordillo / Cajón", 38)
+            )
+        )
     }
 }

@@ -3,6 +3,7 @@ package com.ud4.skateco.data.remote
 import com.ud4.skateco.data.local.entity.SpotEntity
 import com.ud4.skateco.domain.model.BoundingBox
 import com.ud4.skateco.domain.model.SyncStatus
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -12,8 +13,48 @@ interface SpotRemoteDataSource {
 }
 
 @Singleton
-class DefaultSpotRemoteDataSource @Inject constructor() : SpotRemoteDataSource {
+class DefaultSpotRemoteDataSource @Inject constructor(
+    private val apiService: SkateCOApiService,
+    private val networkMonitor: NetworkMonitor
+) : SpotRemoteDataSource {
+
     override suspend fun fetchSpotsInBounds(bounds: BoundingBox): List<SpotEntity> {
+        if (networkMonitor.isConnected()) {
+            try {
+                return apiService.getSpotsInBounds(
+                    minLon = bounds.minLon,
+                    minLat = bounds.minLat,
+                    maxLon = bounds.maxLon,
+                    maxLat = bounds.maxLat
+                ).map { it.toEntity() }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                // Fallback graceful a caché/semilla local si no hay servidor levantado en local
+            }
+        }
+        return localFallbackSeed(bounds)
+    }
+
+    override suspend fun uploadSpot(spot: SpotEntity): SpotEntity {
+        val dto = apiService.createSpot(
+            CreateSpotRequest(
+                id = spot.id,
+                name = spot.name,
+                description = spot.description,
+                groundState = spot.groundState,
+                obstacleCode = spot.obstacleCode,
+                latitude = spot.latitude,
+                longitude = spot.longitude
+            )
+        )
+        return dto.toEntity().copy(
+            localPhotoPath = spot.localPhotoPath,
+            syncStatus = SyncStatus.SINCRONIZADO
+        )
+    }
+
+    private fun localFallbackSeed(bounds: BoundingBox): List<SpotEntity> {
         val now = System.currentTimeMillis()
         val seedSpots = listOf(
             SpotEntity(
@@ -63,12 +104,5 @@ class DefaultSpotRemoteDataSource @Inject constructor() : SpotRemoteDataSource {
             it.longitude in bounds.minLon..bounds.maxLon &&
                 it.latitude in bounds.minLat..bounds.maxLat
         }
-    }
-
-    override suspend fun uploadSpot(spot: SpotEntity): SpotEntity {
-        return spot.copy(
-            syncStatus = SyncStatus.SINCRONIZADO,
-            updatedAtEpochMs = System.currentTimeMillis()
-        )
     }
 }

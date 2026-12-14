@@ -87,6 +87,11 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     implementation(libs.litert)
 
+    // Network (Retrofit + OkHttp + Kotlinx Serialization)
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.kotlinx.serialization)
+    implementation(libs.okhttp)
+
     // Unit Tests: JUnit 5 + MockK + Turbine + Room/WorkManager Testing
     testImplementation(libs.junit.jupiter.api)
     testImplementation(libs.junit.jupiter.params)

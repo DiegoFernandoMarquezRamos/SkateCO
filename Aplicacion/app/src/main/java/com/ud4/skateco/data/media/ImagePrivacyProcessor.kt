@@ -10,29 +10,47 @@ import java.io.FileOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
-@Singleton
-class ImagePrivacyProcessor @Inject constructor() {
+fun interface ExifTagEditor {
+    fun stripTags(imageFile: File, tags: List<String>)
+}
 
-    suspend fun compressToWebpAndStripExif(
-        sourceFile: File,
-        outputFile: File,
-        maxDimensionPx: Int = 1280,
-        webpQuality: Int = 82
-    ): File = withContext(Dispatchers.Default) {
-        val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(sourceFile.absolutePath, boundsOptions)
-
-        val sampleSize = calculateInSampleSize(
-            width = boundsOptions.outWidth,
-            height = boundsOptions.outHeight,
-            maxDimensionPx = maxDimensionPx
-        )
-
-        val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val bitmap = requireNotNull(BitmapFactory.decodeFile(sourceFile.absolutePath, decodeOptions)) {
-            "No se pudo decodificar la imagen: ${sourceFile.absolutePath}"
+class AndroidExifTagEditor : ExifTagEditor {
+    override fun stripTags(imageFile: File, tags: List<String>) {
+        val exif = ExifInterface(imageFile.absolutePath)
+        tags.forEach { tag ->
+            exif.setAttribute(tag, null)
         }
+        exif.saveAttributes()
+    }
+}
 
+interface BitmapProcessor {
+    fun decodeBounds(path: String): Pair<Int, Int>
+    fun decodeAndCompressWebp(
+        sourcePath: String,
+        sampleSize: Int,
+        outputFile: File,
+        webpQuality: Int
+    )
+}
+
+class AndroidBitmapProcessor : BitmapProcessor {
+    override fun decodeBounds(path: String): Pair<Int, Int> {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, options)
+        return options.outWidth to options.outHeight
+    }
+
+    override fun decodeAndCompressWebp(
+        sourcePath: String,
+        sampleSize: Int,
+        outputFile: File,
+        webpQuality: Int
+    ) {
+        val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val bitmap = requireNotNull(BitmapFactory.decodeFile(sourcePath, decodeOptions)) {
+            "No se pudo decodificar la imagen: $sourcePath"
+        }
         try {
             outputFile.parentFile?.mkdirs()
             FileOutputStream(outputFile).use { out ->
@@ -41,17 +59,44 @@ class ImagePrivacyProcessor @Inject constructor() {
         } finally {
             bitmap.recycle()
         }
+    }
+}
 
+@Singleton
+class ImagePrivacyProcessor(
+    private val bitmapProcessor: BitmapProcessor,
+    private val exifTagEditor: ExifTagEditor
+) {
+    @Inject
+    constructor() : this(
+        bitmapProcessor = AndroidBitmapProcessor(),
+        exifTagEditor = AndroidExifTagEditor()
+    )
+
+    suspend fun compressToWebpAndStripExif(
+        sourceFile: File,
+        outputFile: File,
+        maxDimensionPx: Int = 1280,
+        webpQuality: Int = 82
+    ): File = withContext(Dispatchers.Default) {
+        val (outWidth, outHeight) = bitmapProcessor.decodeBounds(sourceFile.absolutePath)
+        val sampleSize = calculateInSampleSize(
+            width = outWidth,
+            height = outHeight,
+            maxDimensionPx = maxDimensionPx
+        )
+        bitmapProcessor.decodeAndCompressWebp(
+            sourcePath = sourceFile.absolutePath,
+            sampleSize = sampleSize,
+            outputFile = outputFile,
+            webpQuality = webpQuality
+        )
         stripSensitiveExif(outputFile)
         outputFile
     }
 
     fun stripSensitiveExif(imageFile: File) {
-        val exif = ExifInterface(imageFile.absolutePath)
-        SENSITIVE_EXIF_TAGS.forEach { tag ->
-            exif.setAttribute(tag, null)
-        }
-        exif.saveAttributes()
+        exifTagEditor.stripTags(imageFile, SENSITIVE_EXIF_TAGS)
     }
 
     internal fun calculateInSampleSize(width: Int, height: Int, maxDimensionPx: Int): Int {

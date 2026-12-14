@@ -31,6 +31,9 @@ class SpotRepositoryImpl @Inject constructor(
         spotDao.observeSpots(query = query.trim(), obstacleCode = obstacleCode)
             .map { entities -> entities.map { it.toDomain() } }
 
+    override fun observeSpotById(id: String): Flow<Spot?> =
+        spotDao.observeById(id).map { it?.toDomain() }
+
     override suspend fun refreshSpotsInBounds(bounds: BoundingBox): Result<Unit> {
         return try {
             val remoteSpots = remoteDataSource.fetchSpotsInBounds(bounds)
