@@ -3,6 +3,8 @@ package com.ud4.skateco.di
 import com.ud4.skateco.data.remote.AndroidNetworkMonitor
 import com.ud4.skateco.data.remote.AuthInterceptor
 import com.ud4.skateco.data.remote.NetworkMonitor
+import com.ud4.skateco.data.remote.OkHttpS3DirectUploader
+import com.ud4.skateco.data.remote.S3DirectUploader
 import com.ud4.skateco.data.remote.SkateCOApiService
 import dagger.Binds
 import dagger.Module
@@ -24,6 +26,10 @@ abstract class NetworkModule {
     @Binds
     @Singleton
     abstract fun bindNetworkMonitor(impl: AndroidNetworkMonitor): NetworkMonitor
+
+    @Binds
+    @Singleton
+    abstract fun bindS3DirectUploader(impl: OkHttpS3DirectUploader): S3DirectUploader
 
     companion object {
         private const val LOCAL_BASE_URL = "http://10.0.2.2:8080/"

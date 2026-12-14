@@ -4,8 +4,43 @@ import com.ud4.skateco.data.local.entity.SpotEntity
 import com.ud4.skateco.domain.model.BoundingBox
 import com.ud4.skateco.domain.model.SyncStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+
+interface S3DirectUploader {
+    suspend fun putWebpBytes(uploadUrl: String, bytes: ByteArray)
+}
+
+@Singleton
+class OkHttpS3DirectUploader @Inject constructor() : S3DirectUploader {
+
+    private val client: OkHttpClient = OkHttpClient.Builder().build()
+
+    override suspend fun putWebpBytes(uploadUrl: String, bytes: ByteArray) {
+        withContext(Dispatchers.IO) {
+            val mediaType = "image/webp".toMediaType()
+            val request = Request.Builder()
+                .url(uploadUrl)
+                .put(bytes.toRequestBody(mediaType))
+                .header("Content-Type", "image/webp")
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("Fallo en subida directa S3: HTTP ${response.code}")
+                }
+            }
+        }
+    }
+}
 
 interface SpotRemoteDataSource {
     suspend fun fetchSpotsInBounds(bounds: BoundingBox): List<SpotEntity>
@@ -15,7 +50,8 @@ interface SpotRemoteDataSource {
 @Singleton
 class DefaultSpotRemoteDataSource @Inject constructor(
     private val apiService: SkateCOApiService,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val s3DirectUploader: S3DirectUploader
 ) : SpotRemoteDataSource {
 
     override suspend fun fetchSpotsInBounds(bounds: BoundingBox): List<SpotEntity> {
@@ -37,19 +73,52 @@ class DefaultSpotRemoteDataSource @Inject constructor(
     }
 
     override suspend fun uploadSpot(spot: SpotEntity): SpotEntity {
-        val dto = apiService.createSpot(
+        val createdDto = apiService.createSpot(
             CreateSpotRequest(
-                id = spot.id,
-                name = spot.name,
-                description = spot.description,
-                groundState = spot.groundState,
-                obstacleCode = spot.obstacleCode,
-                latitude = spot.latitude,
-                longitude = spot.longitude
+                nombre = spot.name,
+                descripcion = spot.description,
+                estadoSuelo = spot.groundState,
+                longitud = spot.longitude,
+                latitud = spot.latitude,
+                obstaculos = listOf(
+                    CreateObstaculoRequest(
+                        tipoCodigo = spot.obstacleCode,
+                        detalles = spot.obstacleLabel
+                    )
+                )
             )
         )
-        return dto.toEntity().copy(
+
+        var uploadedObjectKey: String? = createdDto.fotos.firstOrNull()?.objectKey
+        val photoPath = spot.localPhotoPath
+        if (!photoPath.isNullOrBlank()) {
+            val photoFile = File(photoPath)
+            if (photoFile.exists() && photoFile.length() > 0L) {
+                val bytes = photoFile.readBytes()
+                val pesoBytes = bytes.size.toLong()
+                val presign = apiService.presignPhoto(
+                    spotId = createdDto.id,
+                    request = PhotoPresignRequest(
+                        formato = "image/webp",
+                        pesoBytes = pesoBytes
+                    )
+                )
+                s3DirectUploader.putWebpBytes(presign.uploadUrl, bytes)
+                val confirmed = apiService.confirmPhoto(
+                    spotId = createdDto.id,
+                    request = PhotoConfirmRequest(
+                        objectKey = presign.objectKey,
+                        formato = "image/webp",
+                        pesoBytes = pesoBytes
+                    )
+                )
+                uploadedObjectKey = confirmed.objectKey
+            }
+        }
+
+        return createdDto.toEntity().copy(
             localPhotoPath = spot.localPhotoPath,
+            remotePhotoUrl = uploadedObjectKey,
             syncStatus = SyncStatus.SINCRONIZADO
         )
     }
