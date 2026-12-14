@@ -73,6 +73,8 @@ Todas las excepciones de dominio y validación devuelven:
 | `GET` | `/api/spots/{id}` | Público | Ficha detallada de un spot por UUID | `200`, `404` |
 | `POST` | `/api/spots` | `USER` / `ADMIN` | Alta de un nuevo spot | `201`, `400`, `401`, `404` |
 | `POST` | `/api/spots/{id}/validaciones` | `USER` / `ADMIN` | Validación comunitaria GPS (`ST_DWithin` < 100 m) | `201`, `400`, `401`, `404`, `409` |
+| `POST` | `/api/spots/{spotId}/photos/presign` | `USER` / `ADMIN` | Genera URL prefirmada S3 para subida directa WebP | `200`, `400`, `401`, `404` |
+| `POST` | `/api/spots/{spotId}/photos/confirm` | `USER` / `ADMIN` | Confirma y persiste metadatos de foto en `fotos_spot` | `201`, `400`, `401`, `404`, `409` |
 | `PATCH` | `/api/admin/spots/{id}/estado` | `ADMIN` | Moderación de estado (`PENDIENTE`/`PUBLICADO`/`ARCHIVADO`) | `200`, `400`, `401`, `403`, `404` |
 | `POST` | `/api/admin/obstaculos` | `ADMIN` | Alta de nuevo tipo en `tipos_obstaculo` | `201`, `400`, `401`, `403`, `409` |
 
@@ -283,7 +285,67 @@ Todas las excepciones de dominio y validación devuelven:
 
 ---
 
-### 3.5. Administración y Moderación (`AdminController` — `RF-12`, `VISTA-05`)
+### 3.5. Subida Desacoplada de Fotografías S3 (`SpotController` — `RF-09`, `VISTA-04`, `CP-11`)
+
+La subida de imágenes **nunca** utiliza `MultipartFile` contra Spring Boot. El cliente sigue un flujo en 3 pasos: (1) solicitar URL prefirmada, (2) ejecutar `PUT` binario directo contra S3 / LocalStack, y (3) confirmar los metadatos en PostgreSQL (`fotos_spot`).
+
+#### `POST /api/spots/{spotId}/photos/presign`
+- **Acceso:** Autenticado (`USER` o `ADMIN`).
+- **Path Param:** `spotId` (`UUID` del spot).
+- **Request (`PhotoPresignRequest`):**
+```json
+{
+  "formato": "image/webp",
+  "pesoBytes": 12345
+}
+```
+  - Validaciones: `formato` debe ser `"image/webp"` y `pesoBytes > 0`.
+- **Respuesta `200 OK` (`PhotoPresignResponse`):**
+```json
+{
+  "uploadUrl": "http://localhost:4566/skateco-spots/spots/<spotId>/<uuid>.webp?X-Amz-Algorithm=...",
+  "objectKey": "spots/<spotId>/<uuid>.webp",
+  "expiresInSeconds": 300
+}
+```
+- **Errores:**
+  - `400 Bad Request` (`VALIDATION_ERROR` o `BAD_REQUEST`): formato distinto de `image/webp` o `pesoBytes <= 0`.
+  - `401 Unauthorized`: sin JWT válido.
+  - `404 Not Found` (`NOT_FOUND`): spot no encontrado.
+
+#### Paso intermedio — `PUT <uploadUrl>` (Directo a S3 / LocalStack)
+- El cliente Android realiza un `PUT` HTTP directo a `uploadUrl` con cabecera `Content-Type: image/webp` y el binario WebP sin metadatos EXIF en el cuerpo.
+
+#### `POST /api/spots/{spotId}/photos/confirm`
+- **Acceso:** Autenticado (`USER` o `ADMIN`).
+- **Path Param:** `spotId` (`UUID` del spot).
+- **Request (`PhotoConfirmRequest`):**
+```json
+{
+  "objectKey": "spots/<spotId>/<uuid>.webp",
+  "formato": "image/webp",
+  "pesoBytes": 12345
+}
+```
+  - Validaciones: `objectKey` debe corresponder al prefijo `spots/<spotId>/`, `formato` igual a `"image/webp"` y `pesoBytes > 0`.
+- **Respuesta `201 Created` (`SpotResponse.FotoResponse`):**
+```json
+{
+  "id": "f1e2d3c4-1111-2222-3333-444455556666",
+  "objectKey": "spots/<spotId>/<uuid>.webp",
+  "formato": "image/webp",
+  "pesoBytes": 12345
+}
+```
+- **Errores:**
+  - `400 Bad Request` (`VALIDATION_ERROR` o `BAD_REQUEST`): prefijo de `objectKey`, formato o tamaño inválido.
+  - `401 Unauthorized`: sin JWT válido.
+  - `404 Not Found` (`NOT_FOUND`): spot no encontrado.
+  - `409 Conflict` (`CONFLICT`): `objectKey` ya registrado en `fotos_spot`.
+
+---
+
+### 3.6. Administración y Moderación (`AdminController` — `RF-12`, `VISTA-05`)
 
 Todos los endpoints bajo `/api/admin/**` exigen `ROLE_ADMIN` tanto en `SecurityConfig` como en `@PreAuthorize("hasRole('ADMIN')")`.
 
@@ -327,11 +389,3 @@ Todos los endpoints bajo `/api/admin/**` exigen `ROLE_ADMIN` tanto en `SecurityC
   - `401 Unauthorized`: sin token JWT.
   - `403 Forbidden`: token válido con rol `USER`.
   - `409 Conflict` (`CONFLICT`): `"Ya existe un tipo de obstáculo con el código <CODIGO>"`.
-
----
-
-## 4. Contratos en Desarrollo (Sprint 2 — Pendientes de Merge)
-
-> Los siguientes endpoints están planificados para Sprint 2 (`CP-11` / `CP-SPOT-05`, subida desacoplada de fotos WebP vía S3 *Presigned URL* con LocalStack) y se documentarán con sus esquemas finales en cuanto queden implementados y verificados:
-> - `POST /api/spots/{spotId}/photos/presign` (`USER` / `ADMIN`)
-> - `POST /api/spots/{spotId}/photos/confirm` (`USER` / `ADMIN`)
