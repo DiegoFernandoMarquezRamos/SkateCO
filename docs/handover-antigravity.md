@@ -1,13 +1,18 @@
 # Handover Diario — SkateCO (SCO)
 
 ## Foco actual
-- Avanzar en la implementación modular y pruebas locales de **SkateCO (SCO)** tras la definición del Plan de Pruebas (`docs/plan-de-pruebas.md`), trabajando por roles acotados y sin tocar el despliegue en Google Cloud (aparcado para más adelante).
+- MVP local operativo de **SkateCO (SCO)** en rama `dev` (Backend Spring Boot + PostGIS Docker + Swagger UI + Cliente Android conectado por USB `adb reverse`), manteniendo el despliegue en Google Cloud aparcado.
+- **Próximos pasos (Sprint 3):**
+  - Añadir flujo/botón de registro en `LoginScreen` (el método `LoginViewModel.register()` ya existe).
+  - Conectar en Retrofit la validación GPS (`POST /api/spots/{id}/validaciones`) y moderación `ADMIN` desde `SpotDetailViewModel` y `ProfileViewModel`.
+  - Añadir servicio `localstack` a `Backend/docker-compose.yml` para pruebas interactivas de subida de fotos WebP en local.
 
 ## Decisiones vigentes
-- **Fuente de verdad:** [`docs/Analisis_Funcional_SCO.md`](Analisis_Funcional_SCO.md), este handover y las reglas de rol en `docs/roles/`; ignorar el anteproyecto anterior.
+- **Fuente de verdad:** [`docs/Analisis_Funcional_SCO.md`](Analisis_Funcional_SCO.md), [`docs/api-contracts.md`](api-contracts.md), este handover y las reglas de rol en `docs/roles/`; ignorar el anteproyecto anterior.
 - **Despliegue cloud:** Aparcado por ahora; prioridad absoluta a desarrollo local (Docker Compose, Testcontainers, LocalStack) y QA.
-- **Backend:** Spring Boot 3, Java 21, Spring Security (JWT `USER`/`ADMIN`, bloqueo tras 5 intentos), Hibernate Spatial 6 / JTS (`Point` SRID 4326, `Coordinate(lon, lat)`, índice GiST, sin `PostgisDialect`), Flyway (`ddl-auto: validate`), URLs prefirmadas (PUT directo), Testcontainers (PostGIS / LocalStack) y `MockMvc` (`jwt()`).
-- **Android:** Kotlin, Jetpack Compose, Clean Architecture + MVVM + UDF, Hilt, Room SSOT (`PENDIENTE_SYNC`, `SINCRONIZANDO`, `SINCRONIZADO`, `ERROR_SYNC`, UUID en cliente, sin sobrescribir pendientes al refrescar), `WorkManager` (`@HiltWorker` + `TestListenableWorkerBuilder`, desactivando `WorkManagerInitializer`), MapLibre Native SDK (`org.maplibre.gl:android-sdk` en `AndroidView` + `LifecycleEventObserver`, estilo `Dark` de OpenFreeMap, `debounce(300)` + `distinctUntilChanged` + `flatMapLatest`, clustering nativo), Edge AI con LiteRT (`XNNPACK` / `GPU`, sin NNAPI), WebP sin EXIF (`androidx.exifinterface:exifinterface` 1.4.2+), JUnit 5 (`de.mannodermaus.android-junit5` + `junit-platform-launcher`), MockK, Turbine y `BundledSQLiteDriver`.
+- **Puertos y entorno local:** PostgreSQL PostGIS en Docker en puerto **`5433`** (`Backend/docker-compose.yml` y `DB_URL` por defecto en `application.yml`), Backend en puerto **`8081`** (`server.port: ${PORT:8081}`, Swagger UI en `/swagger-ui.html`), y Android apuntando a `http://localhost:8081/` en `NetworkModule.kt` con `usesCleartextTraffic="true"` solo en `src/debug/AndroidManifest.xml` para pruebas en móvil físico vía `adb reverse tcp:8081 tcp:8081`.
+- **Backend:** Spring Boot 3, Java 21, Spring Security (JWT `USER`/`ADMIN`, bloqueo tras 5 intentos), Hibernate Spatial 6 / JTS (`Point` SRID 4326, `Coordinate(lon, lat)`, índice GiST, sin `PostgisDialect`), Flyway (`ddl-auto: validate`), URLs prefirmadas (PUT directo), `springdoc-openapi-starter-webmvc-ui` (`2.8.5`), Testcontainers (PostGIS / LocalStack) y `MockMvc` (`jwt()`).
+- **Android:** Kotlin, Jetpack Compose, Clean Architecture + MVVM + UDF, Hilt, Room SSOT (`PENDIENTE_SYNC`, `SINCRONIZANDO`, `SINCRONIZADO`, `ERROR_SYNC`, UUID en cliente, sin sobrescribir pendientes al refrescar), `WorkManager` (`@HiltWorker` + `TestListenableWorkerBuilder`, desactivando `WorkManagerInitializer`), Retrofit/OkHttp alineado con `docs/api-contracts.md` (`OkHttpS3DirectUploader` para PUT directo WebP), MapLibre Native SDK (`org.maplibre.gl:android-sdk` en `AndroidView` + `LifecycleEventObserver`, estilo `Dark` de OpenFreeMap, `debounce(300)` + `distinctUntilChanged` + `flatMapLatest`, clustering nativo), Edge AI con LiteRT (`XNNPACK` / `GPU`, sin NNAPI), WebP sin EXIF (`androidx.exifinterface:exifinterface` 1.4.2+), JUnit 5 (`de.mannodermaus.android-junit5` + `junit-platform-launcher`), MockK, Turbine y `BundledSQLiteDriver`.
 
 ## Reglas por Rol
 - **Backend:** [`docs/roles/backend.md`](roles/backend.md)

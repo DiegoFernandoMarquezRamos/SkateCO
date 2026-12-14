@@ -41,7 +41,7 @@ Definir la estrategia, el entorno de ejecución y los casos de prueba necesarios
 
 ## 3. Matriz Consolidada de Casos de Prueba (`CP-01` a `CP-14`)
 
-Estado verificado frente a la base de código actual en Backend (`2777983` + `f4e2be2`, 6/6 tests en verde sobre Testcontainers PostGIS + LocalStack + `MockMvc`) y Android (`e9f9f21` + `a0e1a7c`, 19/19 tests en verde con JUnit 5, `BundledSQLiteDriver`, `TestListenableWorkerBuilder`, MockK y Turbine, más `:app:assembleDebug` OK). Cobertura consolidada: **14/14 casos (`CP-01`–`CP-14`)**.
+Estado verificado frente a la base de código actual en Backend (`2777983` + `f4e2be2` + `cd46ae8`, **7/7 tests en verde** sobre Testcontainers PostGIS + LocalStack + `MockMvc` incluyendo `OpenApiIntegrationTest`) y Android (`e9f9f21` + `a0e1a7c` + `9e05c36` + `e7353ab`, **23/23 tests en verde** con JUnit 5, `BundledSQLiteDriver`, `TestListenableWorkerBuilder`, MockK y Turbine incluyendo `SpotRemoteDataSourceTest`, más `:app:assembleDebug` OK). Cobertura consolidada: **14/14 casos (`CP-01`–`CP-14`)**.
 
 | ID | Alias Módulo | Caso de Prueba | Requisitos / Vista | Capa | Clase y Método de Test Implementado | Estado Actual |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
