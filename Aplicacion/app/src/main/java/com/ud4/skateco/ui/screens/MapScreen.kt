@@ -1,24 +1,46 @@
 package com.ud4.skateco.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,37 +49,72 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ud4.skateco.ui.theme.*
-
-// Modelo Mock para los spots en el mapa
-data class MockSpotMarker(
-    val id: String,
-    val name: String,
-    val obstacleCode: String,
-    val obstacleLabel: String,
-    val groundState: String, // 'LISO', 'RUGOSO', 'AGRIETADO'
-    val distanceMeters: Int,
-    val rating: Float,
-    val validationCount: Int,
-    val posXFraction: Float, // posición relativa en el canvas oscuro (0..1)
-    val posYFraction: Float
-)
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ud4.skateco.domain.model.BoundingBox
+import com.ud4.skateco.domain.model.Spot
+import com.ud4.skateco.domain.model.SyncStatus
+import com.ud4.skateco.ui.components.MapLibreMapView
+import com.ud4.skateco.ui.theme.AsphaltDark
+import com.ud4.skateco.ui.theme.ConcreteSurface
+import com.ud4.skateco.ui.theme.ConcreteSurfaceVariant
+import com.ud4.skateco.ui.theme.LimeOnContainer
+import com.ud4.skateco.ui.theme.SCOTheme
+import com.ud4.skateco.ui.theme.StarGold
+import com.ud4.skateco.ui.theme.StatusCracked
+import com.ud4.skateco.ui.theme.StatusRough
+import com.ud4.skateco.ui.theme.StatusSmooth
+import com.ud4.skateco.ui.theme.SurfaceBorder
+import com.ud4.skateco.ui.theme.TextMuted
+import com.ud4.skateco.ui.theme.TextWhite
+import com.ud4.skateco.ui.theme.UrethaneLime
+import com.ud4.skateco.ui.viewmodel.MapUiState
+import com.ud4.skateco.ui.viewmodel.MapViewModel
 
 /**
  * VISTA-02: Mapa Principal y Explorador de Spots (Main Map & Explorer)
- * Integra catálogo de obstáculos de la base de datos SCO (tipos_obstaculo).
+ * Integra MapLibre Native SDK (OpenFreeMap Dark) y Room SSOT via MapViewModel.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreen(
     onSpotClick: (String) -> Unit = {},
     onCreateSpotClick: () -> Unit = {},
-    onProfileClick: () -> Unit = {}
+    onProfileClick: () -> Unit = {},
+    viewModel: MapViewModel = hiltViewModel()
 ) {
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var selectedObstacle by rememberSaveable { mutableStateOf("ALL") }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    // Catálogo derivado de tipos_obstaculo en PostgreSQL
+    MapScreenContent(
+        uiState = uiState,
+        onSearchQueryChanged = viewModel::onSearchQueryChanged,
+        onObstacleSelected = viewModel::onObstacleSelected,
+        onSpotSelected = viewModel::onSpotSelected,
+        onCameraBoundsChanged = viewModel::onCameraBoundsChanged,
+        onSpotClick = onSpotClick,
+        onCreateSpotClick = onCreateSpotClick,
+        mapContent = {
+            MapLibreMapView(
+                spots = uiState.spots,
+                selectedSpotId = uiState.selectedSpotId,
+                onSpotClick = viewModel::onSpotSelected,
+                onCameraBoundsChanged = viewModel::onCameraBoundsChanged,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    )
+}
+
+@Composable
+internal fun MapScreenContent(
+    uiState: MapUiState,
+    onSearchQueryChanged: (String) -> Unit,
+    onObstacleSelected: (String) -> Unit,
+    onSpotSelected: (String) -> Unit,
+    onCameraBoundsChanged: (BoundingBox) -> Unit,
+    onSpotClick: (String) -> Unit,
+    onCreateSpotClick: () -> Unit,
+    mapContent: @Composable () -> Unit
+) {
     val obstacleFilters = remember {
         listOf(
             "ALL" to "Todos",
@@ -71,59 +128,14 @@ fun MapScreen(
         )
     }
 
-    // Spots mockeados basados en base_de_datos_SCO.sql
-    val mockSpots = remember {
-        listOf(
-            MockSpotMarker(
-                id = "spot-1",
-                name = "Plaza de Colón",
-                obstacleCode = "LEDGE",
-                obstacleLabel = "Bordillo / Cajón",
-                groundState = "LISO",
-                distanceMeters = 850,
-                rating = 4.8f,
-                validationCount = 42,
-                posXFraction = 0.45f,
-                posYFraction = 0.38f
-            ),
-            MockSpotMarker(
-                id = "spot-2",
-                name = "Skatepark Madrid Río",
-                obstacleCode = "BOWL",
-                obstacleLabel = "Bowl / Transición",
-                groundState = "LISO",
-                distanceMeters = 2400,
-                rating = 4.9f,
-                validationCount = 78,
-                posXFraction = 0.72f,
-                posYFraction = 0.60f
-            ),
-            MockSpotMarker(
-                id = "spot-3",
-                name = "Macba Ledges Centro",
-                obstacleCode = "MANUAL_PAD",
-                obstacleLabel = "Manual Pad",
-                groundState = "LISO",
-                distanceMeters = 1100,
-                rating = 4.6f,
-                validationCount = 29,
-                posXFraction = 0.25f,
-                posYFraction = 0.52f
-            )
-        )
-    }
-
-    var selectedSpot by remember { mutableStateOf(mockSpots.first()) }
-
     Scaffold(
         containerColor = AsphaltDark,
         floatingActionButton = {
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(bottom = 140.dp) // Deja espacio para SpotPreviewCard
+                modifier = Modifier.padding(bottom = 140.dp)
             ) {
-                // FAB Secundario: Mi Ubicación
                 SmallFloatingActionButton(
                     onClick = { /* Centrar en GPS */ },
                     containerColor = ConcreteSurface,
@@ -136,7 +148,6 @@ fun MapScreen(
                     )
                 }
 
-                // FAB Primario: Añadir Spot
                 FloatingActionButton(
                     onClick = onCreateSpotClick,
                     containerColor = UrethaneLime,
@@ -157,24 +168,34 @@ fun MapScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // 1. Simulación visual del mapa oscuro (Dark Cartography Grid)
-            DarkMapCanvas(
-                spots = mockSpots,
-                selectedSpotId = selectedSpot.id,
-                onMarkerSelect = { spot -> selectedSpot = spot }
-            )
+            mapContent()
 
-            // 2. Cabecera flotante: Barra de Búsqueda y Filtros
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                // Barra de búsqueda Material 3
+                if (uiState.isOffline) {
+                    Surface(
+                        color = ConcreteSurface,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                    ) {
+                        Text(
+                            text = "Modo sin conexión • Mostrando caché local",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = UrethaneLime,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
                 OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    value = uiState.searchQuery,
+                    onValueChange = onSearchQueryChanged,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     placeholder = {
@@ -192,8 +213,8 @@ fun MapScreen(
                         )
                     },
                     trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
+                        if (uiState.searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchQueryChanged("") }) {
                                 Icon(
                                     imageVector = Icons.Default.Clear,
                                     contentDescription = "Limpiar",
@@ -215,7 +236,6 @@ fun MapScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Fila horizontal de FilterChips de Material 3
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -223,10 +243,10 @@ fun MapScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     obstacleFilters.forEach { (code, label) ->
-                        val isSelected = selectedObstacle == code
+                        val isSelected = uiState.selectedObstacle == code
                         FilterChip(
                             selected = isSelected,
-                            onClick = { selectedObstacle = code },
+                            onClick = { onObstacleSelected(code) },
                             label = {
                                 Text(
                                     text = label,
@@ -252,133 +272,30 @@ fun MapScreen(
                 }
             }
 
-            // 3. Tarjeta Inferior de Previsualización (SpotPreviewCard)
-            SpotPreviewCard(
-                spot = selectedSpot,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(16.dp),
-                onDetailClick = { onSpotClick(selectedSpot.id) }
-            )
+            uiState.selectedSpot?.let { selectedSpot ->
+                SpotPreviewCard(
+                    spot = selectedSpot,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .padding(16.dp),
+                    onDetailClick = { onSpotClick(selectedSpot.id) }
+                )
+            }
         }
     }
 }
 
-/**
- * Lienzo de mapa en tema asfalto oscuro con marcadores y clusters reactivos
- */
 @Composable
-private fun DarkMapCanvas(
-    spots: List<MockSpotMarker>,
-    selectedSpotId: String,
-    onMarkerSelect: (MockSpotMarker) -> Unit
-) {
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(AsphaltDark)
-    ) {
-        val width = maxWidth
-        val height = maxHeight
-
-        // Líneas urbanas de fondo simulando calles en cuadrícula
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceEvenly
-        ) {
-            repeat(6) {
-                HorizontalDivider(color = SurfaceBorder.copy(alpha = 0.3f), thickness = 1.dp)
-            }
-        }
-
-        // Renderizado de Pines de Spots
-        spots.forEach { spot ->
-            val isSelected = spot.id == selectedSpotId
-
-            Box(
-                modifier = Modifier
-                    .offset(
-                        x = width * spot.posXFraction - 20.dp,
-                        y = height * spot.posYFraction - 20.dp
-                    )
-                    .clickable { onMarkerSelect(spot) }
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    // Pin estilizado
-                    Box(
-                        modifier = Modifier
-                            .size(if (isSelected) 44.dp else 36.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelected) UrethaneLime else ConcreteSurface)
-                            .border(
-                                width = 2.dp,
-                                color = if (isSelected) TextWhite else SurfaceBorder,
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LocationOn,
-                            contentDescription = spot.name,
-                            tint = if (isSelected) LimeOnContainer else UrethaneLime,
-                            modifier = Modifier.size(if (isSelected) 26.dp else 20.dp)
-                        )
-                    }
-
-                    // Etiqueta flotante del spot
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = AsphaltDark.copy(alpha = 0.85f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder),
-                        modifier = Modifier.padding(top = 4.dp)
-                    ) {
-                        Text(
-                            text = spot.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextWhite,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Cluster Indicador de Spots cercanos (+3)
-        Box(
-            modifier = Modifier
-                .offset(x = width * 0.82f, y = height * 0.32f)
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(ConcreteSurfaceVariant)
-                .border(2.dp, UrethaneLime, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "+3",
-                style = MaterialTheme.typography.labelSmall,
-                color = UrethaneLime,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-}
-
-/**
- * Tarjeta inferior deslizable de previsualización del spot seleccionado
- */
-@Composable
-fun SpotPreviewCard(
-    spot: MockSpotMarker,
+private fun SpotPreviewCard(
+    spot: Spot,
     modifier: Modifier = Modifier,
     onDetailClick: () -> Unit
 ) {
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = ConcreteSurface
-        ),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = ConcreteSurface),
         border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder)
     ) {
         Row(
@@ -387,7 +304,6 @@ fun SpotPreviewCard(
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Miniatura del Spot con badge de estado de suelo
             Box(
                 modifier = Modifier
                     .size(80.dp)
@@ -397,7 +313,6 @@ fun SpotPreviewCard(
             ) {
                 Text(text = "🛹", fontSize = 32.sp)
 
-                // Badge de Suelo (LISO / RUGOSO / AGRIETADO)
                 val statusColor = when (spot.groundState) {
                     "LISO" -> StatusSmooth
                     "RUGOSO" -> StatusRough
@@ -422,10 +337,7 @@ fun SpotPreviewCard(
 
             Spacer(modifier = Modifier.width(14.dp))
 
-            // Información técnica y botón de navegación
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = spot.name,
                     style = MaterialTheme.typography.titleMedium,
@@ -445,19 +357,10 @@ fun SpotPreviewCard(
                         color = UrethaneLime
                     )
 
-                    Text(text = "•", color = TextMuted)
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Navigation,
-                            contentDescription = "Distancia",
-                            tint = TextMuted,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(modifier = Modifier.width(2.dp))
+                    if (spot.syncStatus != SyncStatus.SINCRONIZADO) {
                         Text(
-                            text = "${spot.distanceMeters} m",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "• ${spot.syncStatus.name}",
+                            style = MaterialTheme.typography.labelSmall,
                             color = TextMuted
                         )
                     }
@@ -465,7 +368,6 @@ fun SpotPreviewCard(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Puntuación y Validaciones
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -486,7 +388,6 @@ fun SpotPreviewCard(
                         )
                     }
 
-                    // Botón directo al detalle
                     Button(
                         onClick = onDetailClick,
                         shape = RoundedCornerShape(10.dp),
@@ -513,6 +414,30 @@ fun SpotPreviewCard(
 @Composable
 fun MapScreenPreview() {
     SCOTheme {
-        MapScreen()
+        MapScreenContent(
+            uiState = MapUiState(
+                spots = listOf(
+                    Spot(
+                        id = "spot-1",
+                        name = "Plaza de Colón",
+                        description = "Bordillos de granito",
+                        obstacleCode = "LEDGE",
+                        obstacleLabel = "Bordillo / Cajón",
+                        groundState = "LISO",
+                        latitude = 40.4253,
+                        longitude = -3.6904,
+                        rating = 4.8f,
+                        validationCount = 42
+                    )
+                )
+            ),
+            onSearchQueryChanged = {},
+            onObstacleSelected = {},
+            onSpotSelected = {},
+            onCameraBoundsChanged = {},
+            onSpotClick = {},
+            onCreateSpotClick = {},
+            mapContent = { Box(modifier = Modifier.fillMaxSize().background(AsphaltDark)) }
+        )
     }
 }
