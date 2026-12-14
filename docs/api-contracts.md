@@ -10,8 +10,8 @@
 
 | Parámetro | Valor |
 | :--- | :--- |
-| **Base URL (local)** | `http://localhost:8080` (configurable vía `PORT`) |
-| **Base URL (emulador Android)** | `http://10.0.2.2:8080` |
+| **Base URL (local)** | `http://localhost:8081` (configurable vía `PORT`) |
+| **Base URL (emulador Android)** | `http://10.0.2.2:8081` |
 | **Formato** | `application/json; charset=UTF-8` |
 | **Política de sesión** | `STATELESS` (CSRF deshabilitado) |
 | **Documentación OpenAPI** | `GET /swagger-ui.html`, `GET /v3/api-docs/**` (públicos) |
