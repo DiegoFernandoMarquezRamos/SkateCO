@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.Path
 import retrofit2.http.Query
 
 @Serializable
@@ -22,53 +23,106 @@ data class RegisterRequest(
 )
 
 @Serializable
+data class AuthUserDto(
+    val id: String,
+    val username: String,
+    val email: String,
+    val rol: String
+)
+
+@Serializable
 data class AuthResponse(
     val token: String,
-    val role: String,
-    val email: String? = null
+    val tokenType: String = "Bearer",
+    val expiresInMs: Long = 86_400_000L,
+    val user: AuthUserDto
+)
+
+@Serializable
+data class ObstaculoSpotDto(
+    val id: String,
+    val codigo: String,
+    val nombreEs: String,
+    val detalles: String? = null
+)
+
+@Serializable
+data class FotoSpotDto(
+    val id: String,
+    val objectKey: String,
+    val formato: String,
+    val pesoBytes: Long
 )
 
 @Serializable
 data class SpotDto(
     val id: String,
-    val name: String,
-    val description: String = "",
-    val obstacleCode: String = "LEDGE",
-    val obstacleLabel: String = "Bordillo / Cajón",
-    val groundState: String = "LISO",
-    val latitude: Double,
-    val longitude: Double,
-    val rating: Float = 0f,
-    val validationCount: Int = 0,
-    val remotePhotoUrl: String? = null
+    val nombre: String,
+    val descripcion: String = "",
+    val estadoSuelo: String = "LISO",
+    val estado: String = "PUBLICADO",
+    val longitud: Double,
+    val latitud: Double,
+    val fechaCreacion: String? = null,
+    val obstaculos: List<ObstaculoSpotDto> = emptyList(),
+    val fotos: List<FotoSpotDto> = emptyList(),
+    val votosPositivos: Int = 0
 ) {
-    fun toEntity(now: Long = System.currentTimeMillis()): SpotEntity = SpotEntity(
-        id = id,
-        name = name,
-        description = description,
-        obstacleCode = obstacleCode,
-        obstacleLabel = obstacleLabel,
-        groundState = groundState,
-        latitude = latitude,
-        longitude = longitude,
-        rating = rating,
-        validationCount = validationCount,
-        localPhotoPath = null,
-        remotePhotoUrl = remotePhotoUrl,
-        syncStatus = SyncStatus.SINCRONIZADO,
-        updatedAtEpochMs = now
-    )
+    fun toEntity(now: Long = System.currentTimeMillis()): SpotEntity {
+        val primaryObstacle = obstaculos.firstOrNull()
+        return SpotEntity(
+            id = id,
+            name = nombre,
+            description = descripcion,
+            obstacleCode = primaryObstacle?.codigo ?: "LEDGE",
+            obstacleLabel = primaryObstacle?.nombreEs ?: "Bordillo / Cajón",
+            groundState = estadoSuelo,
+            latitude = latitud,
+            longitude = longitud,
+            rating = if (votosPositivos > 0) 5.0f else 0f,
+            validationCount = votosPositivos,
+            localPhotoPath = null,
+            remotePhotoUrl = fotos.firstOrNull()?.objectKey,
+            syncStatus = SyncStatus.SINCRONIZADO,
+            updatedAtEpochMs = now
+        )
+    }
 }
 
 @Serializable
+data class CreateObstaculoRequest(
+    val tipoCodigo: String,
+    val detalles: String? = null
+)
+
+@Serializable
 data class CreateSpotRequest(
-    val id: String,
-    val name: String,
-    val description: String,
-    val groundState: String,
-    val obstacleCode: String,
-    val latitude: Double,
-    val longitude: Double
+    val nombre: String,
+    val descripcion: String,
+    val estadoSuelo: String,
+    val longitud: Double,
+    val latitud: Double,
+    val obstaculos: List<CreateObstaculoRequest> = emptyList()
+)
+
+@Serializable
+data class PhotoPresignRequest(
+    val formato: String = "image/webp",
+    val pesoBytes: Long
+)
+
+@Serializable
+data class PhotoPresignResponse(
+    val uploadUrl: String,
+    val objectKey: String,
+    val expiresInSeconds: Long
+)
+
+@Serializable
+data class PhotoConfirmRequest(
+    val objectKey: String,
+    val formato: String = "image/webp",
+    val pesoBytes: Long
 )
 
 interface SkateCOApiService {
@@ -83,9 +137,22 @@ interface SkateCOApiService {
         @Query("minLon") minLon: Double,
         @Query("minLat") minLat: Double,
         @Query("maxLon") maxLon: Double,
-        @Query("maxLat") maxLat: Double
+        @Query("maxLat") maxLat: Double,
+        @Query("obstaculos") obstaculos: List<String>? = null
     ): List<SpotDto>
 
     @POST("api/spots")
     suspend fun createSpot(@Body request: CreateSpotRequest): SpotDto
+
+    @POST("api/spots/{spotId}/photos/presign")
+    suspend fun presignPhoto(
+        @Path("spotId") spotId: String,
+        @Body request: PhotoPresignRequest
+    ): PhotoPresignResponse
+
+    @POST("api/spots/{spotId}/photos/confirm")
+    suspend fun confirmPhoto(
+        @Path("spotId") spotId: String,
+        @Body request: PhotoConfirmRequest
+    ): FotoSpotDto
 }

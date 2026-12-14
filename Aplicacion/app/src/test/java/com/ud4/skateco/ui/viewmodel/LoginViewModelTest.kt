@@ -2,6 +2,7 @@ package com.ud4.skateco.ui.viewmodel
 
 import app.cash.turbine.test
 import com.ud4.skateco.data.remote.AuthResponse
+import com.ud4.skateco.data.remote.AuthUserDto
 import com.ud4.skateco.data.remote.NetworkMonitor
 import com.ud4.skateco.data.remote.SkateCOApiService
 import com.ud4.skateco.data.session.SessionManager
@@ -62,8 +63,14 @@ class LoginViewModelTest {
         every { networkMonitor.isConnected() } returns true
         coEvery { apiService.login(any()) } returns AuthResponse(
             token = "jwt-token-123",
-            role = "ADMIN",
-            email = "admin@skateco.es"
+            tokenType = "Bearer",
+            expiresInMs = 86_400_000L,
+            user = AuthUserDto(
+                id = "user-uuid-1",
+                username = "admin_sco",
+                email = "admin@skateco.es",
+                rol = "ADMIN"
+            )
         )
         val viewModel = LoginViewModel(apiService, networkMonitor, sessionManager)
 

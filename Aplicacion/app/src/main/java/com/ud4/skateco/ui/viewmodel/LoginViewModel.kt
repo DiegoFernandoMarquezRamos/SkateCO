@@ -66,11 +66,11 @@ class LoginViewModel @Inject constructor(
                 val response = apiService.login(
                     LoginRequest(email = current.email.trim(), password = current.password)
                 )
-                val role = UserRole.fromApiRole(response.role)
+                val role = UserRole.fromApiRole(response.user.rol)
                 sessionManager.setAuthenticatedSession(
                     token = response.token,
                     role = role,
-                    email = response.email ?: current.email.trim()
+                    email = response.user.email
                 )
                 _uiState.update {
                     it.copy(isLoading = false, authenticatedRole = role, isGuest = false)
@@ -107,11 +107,11 @@ class LoginViewModel @Inject constructor(
                         password = current.password
                     )
                 )
-                val role = UserRole.fromApiRole(response.role)
+                val role = UserRole.fromApiRole(response.user.rol)
                 sessionManager.setAuthenticatedSession(
                     token = response.token,
                     role = role,
-                    email = response.email ?: current.email.trim()
+                    email = response.user.email
                 )
                 _uiState.update {
                     it.copy(isLoading = false, authenticatedRole = role, isGuest = false)
