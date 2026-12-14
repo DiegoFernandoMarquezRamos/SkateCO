@@ -8,4 +8,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface FotoSpotRepository extends JpaRepository<FotoSpot, UUID> {
 
     List<FotoSpot> findBySpotId(UUID spotId);
+
+    boolean existsByObjectKey(String objectKey);
 }

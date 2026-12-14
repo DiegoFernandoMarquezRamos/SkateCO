@@ -1,9 +1,13 @@
 package com.ud4.skateco.controller;
 
 import com.ud4.skateco.dto.spot.CreateSpotRequest;
+import com.ud4.skateco.dto.spot.PhotoConfirmRequest;
+import com.ud4.skateco.dto.spot.PhotoPresignRequest;
+import com.ud4.skateco.dto.spot.PhotoPresignResponse;
 import com.ud4.skateco.dto.spot.SpotResponse;
 import com.ud4.skateco.dto.spot.ValidateSpotRequest;
 import com.ud4.skateco.dto.spot.ValidacionResponse;
+import com.ud4.skateco.service.SpotPhotoService;
 import com.ud4.skateco.service.SpotService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -25,9 +29,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class SpotController {
 
     private final SpotService spotService;
+    private final SpotPhotoService spotPhotoService;
 
-    public SpotController(SpotService spotService) {
+    public SpotController(SpotService spotService, SpotPhotoService spotPhotoService) {
         this.spotService = spotService;
+        this.spotPhotoService = spotPhotoService;
     }
 
     @GetMapping
@@ -64,5 +70,22 @@ public class SpotController {
         UUID userId = UUID.fromString(jwt.getSubject());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(spotService.validateSpot(id, userId, request));
+    }
+
+    @PostMapping("/{spotId}/photos/presign")
+    public PhotoPresignResponse presignPhotoUpload(
+            @PathVariable UUID spotId,
+            @Valid @RequestBody PhotoPresignRequest request
+    ) {
+        return spotPhotoService.presignUpload(spotId, request);
+    }
+
+    @PostMapping("/{spotId}/photos/confirm")
+    public ResponseEntity<SpotResponse.FotoResponse> confirmPhotoUpload(
+            @PathVariable UUID spotId,
+            @Valid @RequestBody PhotoConfirmRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(spotPhotoService.confirmUpload(spotId, request));
     }
 }
