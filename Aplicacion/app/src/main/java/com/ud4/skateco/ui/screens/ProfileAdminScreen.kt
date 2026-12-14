@@ -317,6 +317,7 @@ fun ProfileAdminScreen(
                             }
                         }
                     }
+                    }
                 }
                 else -> {
                     // Pestaña de Mis Spots o Guardados
