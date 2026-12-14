@@ -26,11 +26,13 @@ out/
 *.code-workspace
 
 # ==========================================
-# Gradle & Compilación Android
+# Gradle, Maven & Compilación
 # ==========================================
 .gradle/
 build/
 **/build/
+target/
+**/target/
 captures/
 .externalNativeBuild/
 .cxx/
@@ -58,6 +60,8 @@ gradle-daemon-jvm.properties
 *.jks
 *.key
 google-services.json
+.env
+.env.*
 
 # ==========================================
 # Archivos Temporales y Logs

@@ -17,10 +17,12 @@
 
 | Recurso | Descripción |
 | :--- | :--- |
-| [`Aplicacion/`](Aplicacion/) | Cliente Android en Kotlin y Jetpack Compose (prototipo de interfaz y navegación). |
+| [`Aplicacion/`](Aplicacion/) | Cliente Android en Kotlin y Jetpack Compose (Clean Architecture + MVVM + UDF). |
+| [`Backend/`](Backend/) | API RESTful en Spring Boot 3 (Java 21), Flyway y Docker Compose con PostgreSQL/PostGIS. |
 | [`base_de_datos_SCO.sql`](base_de_datos_SCO.sql) | Script DDL inicial en PostgreSQL + PostGIS con datos de ejemplo. |
-| [`docs/Analisis_Funcional_SCO.md`](docs/Analisis_Funcional_SCO.md) | Análisis funcional completo del sistema ([versión PDF](docs/An%C3%A1lisis%20Funcional%20-%20SCO%20(SkateCO).pdf)). |
-| [`docs/SkateCO.pdf`](docs/SkateCO.pdf) | Documentación / presentación del proyecto. |
+| [`docs/Analisis_Funcional_SCO.md`](docs/Analisis_Funcional_SCO.md) | Análisis funcional aprobado del sistema ([versión PDF](docs/An%C3%A1lisis%20Funcional%20-%20SCO%20(SkateCO).pdf)). |
+| [`docs/handover-antigravity.md`](docs/handover-antigravity.md) | Contexto vigente, decisiones arquitectónicas y foco actual de desarrollo. |
+| [`docs/plan-de-pruebas.md`](docs/plan-de-pruebas.md) | Plan de pruebas unitarias, de integración y UI para Backend y Android. |
 | [`docs/Diagramas Tecnicos.drawio`](docs/Diagramas%20Tecnicos.drawio) | Fuente editable de los diagramas técnicos de arquitectura, casos de uso y flujo. |
 
 ---
@@ -47,18 +49,18 @@ Diseñar, implementar y validar una plataforma distribuida para la localización
 - **Aislar credenciales y datos sensibles** en entidades independientes ($1:1$ con clave primaria compartida), mitigando fugas accidentales en el ORM (JPA) y configurando bloqueos temporales contra ataques de fuerza bruta.
 
 ### 3.3. Capa de Servicios (Backend)
-- **Desarrollar una API RESTful *stateless*** asegurada mediante JWT y control de acceso basado en roles (RBAC: `USER`, `MODERATOR`, `ADMIN`).
-- **Implementar subida multimedia desacoplada** vía Amazon S3 Presigned URLs, evitando cuellos de botella de entrada/salida (Zero-I/O bottleneck) y saturación de memoria RAM/Red en el servidor de aplicación.
+- **Desarrollar una API RESTful *stateless*** asegurada mediante JWT y control de acceso basado en roles (RBAC: `USER`, `ADMIN`, además de modo invitado `GUEST` en solo lectura en el cliente).
+- **Implementar subida multimedia desacoplada** vía Object Storage (S3 Presigned URLs, emulado en local con LocalStack durante pruebas), evitando cuellos de botella de entrada/salida (Zero-I/O bottleneck) y saturación de memoria RAM/Red en el servidor de aplicación.
 - **Garantizar la integridad transaccional** en la verificación comunitaria de *spots*, mitigando condiciones de carrera y falsificación de ubicación (*GPS Spoofing*) mediante funciones de proximidad geográfica (`ST_DWithin`).
 
 ### 3.4. Capa Cliente (Android) y Panel de Administración
-- **Construir el cliente nativo en Kotlin** aplicando una separación estricta de responsabilidades mediante *Clean Architecture* (Data, Domain, Presentation) y el patrón MVVM.
-- **Integrar el motor cartográfico MapLibre** aplicando técnicas de agregación espacial (*Clustering*) y control de flujo de peticiones (*Debounce* según eventos de cámara y nivel de zoom).
-- **Desarrollar un Panel de Administración y Moderación integrado** accesible según los permisos del token JWT, permitiendo auditar *spots* reportados, gestionar el catálogo maestro de obstáculos y moderar usuarios.
-- **Optimizar la manipulación multimedia en el dispositivo** mediante submuestreo (`inSampleSize`), compresión al formato WebP y saneamiento de metadatos EXIF de privacidad en hilos secundarios (`Dispatchers.Default`).
+- **Construir el cliente nativo en Kotlin** aplicando una separación estricta de responsabilidades mediante *Clean Architecture* (Data, Domain, Presentation) y el patrón MVVM + UDF.
+- **Integrar el motor cartográfico MapLibre** (`org.maplibre.gl:android-sdk` con estilo `Dark` de OpenFreeMap) aplicando técnicas de agregación espacial (*Clustering* nativo) y control de flujo de peticiones (*Debounce* de 300 ms según eventos de cámara).
+- **Desarrollar un Panel de Administración y Moderación integrado** accesible según los permisos del token JWT (`ADMIN`), permitiendo auditar *spots* reportados y gestionar el catálogo maestro de obstáculos (`tipos_obstaculo`).
+- **Optimizar la manipulación multimedia en el dispositivo** mediante submuestreo (`inSampleSize`), compresión al formato WebP y saneamiento de metadatos EXIF de privacidad (`androidx.exifinterface:exifinterface`) en hilos secundarios (`Dispatchers.Default`).
 
 ### 3.5. Objetivo Evolutivo / Ampliación Opcional (Edge AI)
-- *(Supeditado a la finalización íntegra del MVP en las Fases 1 a 4)*: **Implementar un pipeline de inferencia visual *on-device*** ejecutado asíncronamente (LiteRT / MediaPipe). El modelo validará preliminarmente la fotografía en el teléfono (detección de entorno exterior / mobiliario urbano) antes de solicitar la URL prefirmada a AWS, ahorrando ancho de banda y previniendo la inyección de spam visual.
+- *(Supeditado a la finalización íntegra del MVP)*: **Implementar un pipeline de inferencia visual *on-device*** ejecutado asíncronamente con **LiteRT** (`XNNPACK` / `GPU`, sin NNAPI). El modelo validará preliminarmente la fotografía en el teléfono (detección de entorno exterior / mobiliario urbano) antes de solicitar la URL prefirmada, ahorrando ancho de banda y previniendo la inyección de *spam* visual.
 
 ---
 
@@ -68,19 +70,20 @@ El sistema se rige por principios de *Clean Architecture*, segregación de inter
 
 ### 4.1. Cliente Móvil (Android)
 - **Lenguaje:** Kotlin (Jetpack Compose + Material 3 + Navigation Compose).
-- **Arquitectura:** Clean Architecture + MVVM con interfaz reactiva.
-- **Persistencia Local (*Offline-First*):** Room (SQLite) como *Single Source of Truth* (SSOT) expuesta mediante flujos reactivos (`StateFlow` / `Coroutines`).
-- **Sincronización Diferida:** Jetpack WorkManager para garantizar la subida eventual de creaciones y votos realizados sin conexión.
-- **Cartografía:** MapLibre Native SDK + teselas vectoriales de OpenStreetMap (OSM).
+- **Arquitectura:** Clean Architecture + MVVM + UDF (*Unidirectional Data Flow*) con interfaz reactiva.
+- **Persistencia Local (*Offline-First*):** Room (SQLite) como *Single Source of Truth* (SSOT) con estados de sincronización (`PENDIENTE_SYNC`, `SINCRONIZANDO`, `SINCRONIZADO`, `ERROR_SYNC`), generación de UUID en cliente y flujos reactivos (`StateFlow` / `Coroutines`).
+- **Sincronización Diferida:** Jetpack WorkManager (`@HiltWorker`) para garantizar la subida eventual de creaciones realizadas sin conexión.
+- **Cartografía:** MapLibre Native SDK (`org.maplibre.gl:android-sdk` en `AndroidView` + `LifecycleEventObserver`), estilo `Dark` de OpenFreeMap, `debounce(300)` y *clustering* nativo.
+- **Multimedia y Privacidad:** Compresión a WebP y limpieza de metadatos EXIF (`androidx.exifinterface:exifinterface` 1.4.2+).
 - **Inyección de Dependencias:** Dagger Hilt.
-- **Edge AI (Alcance evolutivo):** LiteRT / MediaPipe para filtro visual anti-spam en local.
+- **Edge AI (Alcance evolutivo):** LiteRT (`XNNPACK` / `GPU`, sin NNAPI) para filtro visual anti-spam en local.
 
-### 4.2. Backend y Servicios Cloud
+### 4.2. Backend y Servicios Locales / Cloud
 - **Framework:** Spring Boot 3 (Java 21).
-- **Seguridad:** Spring Security 6 con autenticación JWT (*Stateless*) y hashing robusto de contraseñas (Argon2id / BCrypt).
-- **Base de Datos:** PostgreSQL con extensión geoespacial **PostGIS**.
-- **Gestión Multimedia:** Almacenamiento de objetos en AWS S3 mediante patrón *Presigned URLs*.
-- **Control de Esquema (Migraciones):** Flyway para el versionado determinista del DDL.
+- **Seguridad:** Spring Security 6 con autenticación JWT (*Stateless*, roles `USER`/`ADMIN`), hashing robusto de contraseñas y bloqueo temporal tras 5 intentos fallidos.
+- **Base de Datos y Persistencia Espacial:** PostgreSQL con extensión **PostGIS**, Hibernate Spatial 6 / JTS (`Point` SRID 4326, `Coordinate(lon, lat)`, índice GiST, sin `PostgisDialect`).
+- **Gestión Multimedia:** Almacenamiento de objetos compatible con S3 mediante patrón *Presigned URLs* (emulado en local con LocalStack para pruebas; despliegue en Google Cloud aparcado para fases posteriores).
+- **Control de Esquema (Migraciones):** Flyway (`ddl-auto: validate`) para el versionado determinista del DDL y entorno local reproducible mediante Docker Compose (`postgis/postgis:16-3.4`).
 
 ### 4.3. Diseño de Interfaz (Figma) y Diagramas Técnicos
 
@@ -112,15 +115,15 @@ El sistema se rige por principios de *Clean Architecture*, segregación de inter
 
 ## 5. Esquema Relacional Base (PostgreSQL + PostGIS)
 
-El modelo de datos garantiza la Tercera Forma Normal (3FN) y el aislamiento de vectores de seguridad (definido inicialmente en [`base_de_datos_SCO.sql`](base_de_datos_SCO.sql)):
+El modelo de datos garantiza la Tercera Forma Normal (3FN) y el aislamiento de vectores de seguridad (definido en [`base_de_datos_SCO.sql`](base_de_datos_SCO.sql) y en las migraciones Flyway de `Backend/`):
 
-1. **`usuarios`**: Identidad pública y perfil (UUID, Username, Email, Rol RBAC, Fecha de registro).
-2. **`credenciales_usuario`**: Seguridad aislada (Relación $1:1$ con `usuarios`, Hash de contraseña, contador de intentos fallidos y *timestamp* de bloqueo temporal).
-3. **`spots`**: Núcleo espacial del dominio. Contiene metadatos técnicos (título, descripción, estado de suelo, riesgo policial, estado de verificación) y la columna espacial `geometria` (`Geometry(Point, 4326)`) indexada mediante árbol **GiST**.
-4. **`obstaculos`**: Catálogo maestro inmutable de elementos arquitectónicos (*Stairs*, *Handrail*, *Ledge*, *Manual Pad*, *Bank*, etc.).
-5. **`spots_obstaculos`**: Tabla asociativa para resolver la relación $N:M$ entre *spots* y tipos de obstáculos presentes.
-6. **`fotos_spot`**: Referencias a objetos en S3 (Relación $1:N$ con `spots`), clave del objeto, metadatos MIME y tamaño en bytes.
-7. **`validaciones_spot`**: Máquina de estados comunitaria y auditoría de proximidad. Garantiza 1 voto o reporte por usuario y *spot* mediante restricción compuesta `UNIQUE (usuario_id, spot_id)`.
+1. **`usuarios`**: Identidad pública y perfil (`id` UUID, `username`, `email`, `rol` `USER`/`ADMIN`, `fecha_registro`).
+2. **`credenciales_usuario`**: Seguridad aislada (relación $1:1$ con `usuarios`, `password_hash`, `intentos_fallidos` y `bloqueado_hasta` tras 5 intentos fallidos).
+3. **`spots`**: Núcleo espacial del dominio. Contiene metadatos técnicos (`nombre`, `descripcion`, `estado_suelo` en `LISO`/`RUGOSO`/`AGRIETADO`, `estado` en `PENDIENTE`/`PUBLICADO`/`ARCHIVADO`) y la columna espacial `geometria` (`GEOGRAPHY(Point, 4326)`) indexada mediante árbol **GiST**.
+4. **`tipos_obstaculo`**: Catálogo maestro de elementos arquitectónicos (`STAIRS`, `HANDRAIL`, `LEDGE`, `MANUAL_PAD`, `BANK`, `GAP`, `BOWL`).
+5. **`obstaculos_spot`**: Relación $1:N$ entre un *spot* y sus obstáculos físicos reales junto a un campo opcional `detalles`.
+6. **`fotos_spot`**: Referencias a objetos multimedia (`object_key`, `formato` `image/webp`, `peso_bytes`, `fecha_subida`).
+7. **`validaciones_spot`**: Auditoría de proximidad y verificación comunitaria. Garantiza 1 voto por usuario y *spot* mediante la restricción compuesta `UNIQUE (spot_id, usuario_id)`.
 
 ---
 
@@ -134,9 +137,9 @@ Para asegurar la trazabilidad del desarrollo, la mantenibilidad del código y el
   - *Base de Datos y Arquitectura:* Diagramas Entidad-Relación (DER) y diagramas de arquitectura C4/UML.
   - *Contratos de Interfaz:* Diseño *API-First* documentado e interactivo mediante **OpenAPI 3.0 / Swagger UI**.
 - **Control de Versiones:** Uso de **Git** alojado en GitHub bajo flujo **Feature Branching** (`main`, `develop`, `feature/*`, `fix/*`) aplicando el estándar **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`) para mantener un historial auditable y semántico.
-- **Estrategia de Testing:**
-  - *Pruebas Unitarias:* Validación de reglas de negocio y casos de uso con **JUnit 5** y **MockK** / **Mockito**.
-  - *Pruebas de Integración:* Validación de consultas espaciales PostGIS y repositorios en el backend utilizando contenedores efímeros con **Testcontainers**, además de pruebas de contratos REST con `MockMvc`.
+- **Estrategia de Testing ([`docs/plan-de-pruebas.md`](docs/plan-de-pruebas.md)):**
+  - *Backend:* Pruebas de contratos REST y seguridad con `MockMvc` (`jwt()`) e integración real con **Testcontainers** (PostgreSQL/PostGIS y LocalStack para S3), validando consultas espaciales (`Coordinate(lon, lat)`, SRID 4326) y migraciones Flyway (`ddl-auto: validate`).
+  - *Android:* Pruebas unitarias con **JUnit 5** (`de.mannodermaus.android-junit5` + `junit-platform-launcher`), **MockK** y **Turbine**, persistencia Room con `BundledSQLiteDriver`, y workers de sincronización (`@HiltWorker`) con `TestListenableWorkerBuilder`.
 - **Integración Continua (CI/CD):** Configuración de un *pipeline* automatizado en **GitHub Actions** ([`android-ci.yml`](.github/workflows/android-ci.yml)) para ejecutar la compilación y los tests de la aplicación Android.
 
 ---

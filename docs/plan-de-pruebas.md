@@ -1,0 +1,96 @@
+# Plan de Pruebas — SkateCO (SCO)
+
+**Proyecto:** SkateCO (`com.ud4.skateco` / `com.skateco.sco`)  
+**Fecha objetivo de entrega:** 11 de diciembre de 2026  
+**Referencias vigentes:** [`docs/handover-antigravity.md`](handover-antigravity.md) y [`docs/Analisis_Funcional_SCO.md`](Analisis_Funcional_SCO.md)
+
+---
+
+## 1. Objetivo y Alcance
+
+Definir la estrategia, el entorno de ejecución y los casos de prueba necesarios para verificar el correcto funcionamiento del ecosistema **SkateCO** (Backend REST + Cliente Android *Offline-First*), asegurando la trazabilidad con los requisitos funcionales (`RF-01` a `RF-12`) y las cinco vistas especificadas (`VISTA-01` a `VISTA-05`).
+
+### Límites del alcance actual
+- **Entorno 100 % local y reproducible:** Todas las pruebas de integración se ejecutan en local mediante **Docker / Testcontainers** (PostGIS y LocalStack) y **Room (`BundledSQLiteDriver`)** en JVM/emulador.
+- **Despliegue en Google Cloud aparcado:** No se incluyen pruebas de infraestructura cloud, pipelines de despliegue ni servicios administrados remotos en esta fase.
+
+---
+
+## 2. Estrategia y Stack de Testing
+
+### 2.1. Backend (`Backend/` — Spring Boot 3, Java 21)
+| Capa / Tipo de Prueba | Herramientas | Qué valida |
+| :--- | :--- | :--- |
+| **Migraciones y Esquema** | Flyway + Hibernate (`ddl-auto: validate`) | Coherencia exacta entre entidades JPA/Hibernate Spatial 6 y el DDL en PostgreSQL/PostGIS. |
+| **Persistencia Espacial** | Testcontainers (`postgis/postgis:16-3.4`) + JTS | Geometrías `Point` SRID 4326 con orden `Coordinate(lon, lat)`, índice **GiST**, *Bounding Box* y `ST_DWithin` (sin `PostgisDialect`). |
+| **Almacenamiento S3** | Testcontainers (**LocalStack**) | Generación de *Presigned URLs* y flujo de subida/referencia de `fotos_spot` en formato `image/webp`. |
+| **Controladores y Seguridad** | `MockMvc` + `spring-security-test` (`jwt()`) | Contratos REST, RBAC (`USER` / `ADMIN`), validación de DTOs y bloqueo temporal tras 5 intentos fallidos. |
+| **Lógica de Negocio** | JUnit 5 + Mockito | Casos de uso de autenticación, alta de *spots*, unicidad de voto y moderación. |
+
+### 2.2. Cliente Android (`Aplicacion/` — Kotlin, Jetpack Compose)
+| Capa / Tipo de Prueba | Herramientas | Qué valida |
+| :--- | :--- | :--- |
+| **Dominio y ViewModels (MVVM + UDF)** | **JUnit 5** (`de.mannodermaus.android-junit5` + `junit-platform-launcher`), **MockK**, **Turbine** | Emisión determinista de estados en `StateFlow`, validaciones de formularios, manejo de errores y *debounce(300)* en cámara. |
+| **Persistencia Local (SSOT)** | Room + **`BundledSQLiteDriver`** | Transiciones de estado (`PENDIENTE_SYNC`, `SINCRONIZANDO`, `SINCRONIZADO`, `ERROR_SYNC`), generación de UUID en cliente y consultas reactivas offline. |
+| **Sincronización Diferida** | WorkManager (`@HiltWorker`) + **`TestListenableWorkerBuilder`** | Reintentos con `NetworkType.CONNECTED`, paso de estados y limpieza tras subida exitosa. |
+| **Multimedia y Privacidad** | JUnit 5 + `androidx.exifinterface:exifinterface` (1.4.2+) | Submuestreo (`inSampleSize`), compresión a WebP y eliminación verificada de metadatos EXIF (GPS, dispositivo, fecha). |
+| **Edge AI (On-Device)** | LiteRT (`XNNPACK` / `GPU`, sin NNAPI) | Filtro preliminar local para descartar imágenes negras o *spam* visual sin bloquear el hilo principal. |
+| **UI y Cartografía** | Compose UI Test + `AndroidView` (`MapLibre` + `LifecycleEventObserver`) | Renderizado de `VISTA-01` a `VISTA-05`, ciclo de vida del mapa y flujo completo de invitado (`GUEST`) vs. autenticado. |
+
+---
+
+## 3. Matriz de Casos de Prueba por Módulo
+
+### 3.1. Autenticación, Roles y Seguridad (`RF-01`, `RF-02` — `VISTA-01`)
+| ID | Caso de Prueba | Capa | Entrada / Precondición | Resultado Esperado |
+| :--- | :--- | :--- | :--- | :--- |
+| **CP-AUTH-01** | Registro e inicio de sesión exitoso (`USER` / `ADMIN`) | Backend (`MockMvc` + PostGIS) | Credenciales válidas en `usuarios` + `credenciales_usuario`. | `200 OK` con JWT válido conteniendo el rol correspondiente; contraseña nunca expuesta en DTOs. |
+| **CP-AUTH-02** | Bloqueo temporal tras 5 intentos fallidos | Backend (JUnit 5 / `MockMvc`) | 5 peticiones de login consecutivas con contraseña incorrecta. | `intentos_fallidos` llega a 5, se establece `bloqueado_hasta` y el 6.º intento devuelve error de bloqueo temporal aunque la contraseña sea correcta. |
+| **CP-AUTH-03** | Acceso denegado por RBAC en endpoints de administración | Backend (`MockMvc` + `jwt()`) | Token con rol `USER` o petición sin token sobre `/api/admin/**`. | `403 Forbidden` para `USER` y `401 Unauthorized` sin token. |
+| **CP-AUTH-04** | Modo Invitado (`GUEST`) y detección offline en login | Android (ViewModel + Turbine) | Sin conexión (`NetworkMonitor` offline) o pulsación en *"Continue as Guest"*. | El login sin red muestra aviso sin lanzar petición HTTP; el acceso invitado navega a `VISTA-02` en solo lectura desde Room. |
+
+### 3.2. Mapa, Búsqueda Espacial y Filtros (`RF-03`, `RF-04`, `RF-05` — `VISTA-02`)
+| ID | Caso de Prueba | Capa | Entrada / Precondición | Resultado Esperado |
+| :--- | :--- | :--- | :--- | :--- |
+| **CP-MAP-01** | Consulta espacial por *Bounding Box* | Backend (Testcontainers PostGIS) | Coordenadas `Coordinate(lon, lat)` en SRID 4326 con *spots* dentro y fuera del área. | Devuelve únicamente *spots* en estado `PUBLICADO` dentro del polígono usando el índice GiST (`idx_spots_geometria`). |
+| **CP-MAP-02** | Filtrado por tipo de obstáculo | Backend + Android | Selección de chips (`STAIRS`, `HANDRAIL`, `LEDGE`, etc.). | Filtra reactivamente tanto en la API como sobre la caché local de Room (`tipos_obstaculo` / `obstaculos_spot`). |
+| **CP-MAP-03** | *Debounce* de cámara (300 ms) y ciclo de vida MapLibre | Android (Turbine + Compose) | Múltiples eventos rápidos de movimiento/zoom en `< 300 ms` y cambios `ON_RESUME`/`ON_PAUSE`. | Solo se dispara una petición tras estabilizarse 300 ms; `LifecycleEventObserver` gestiona correctamente el `MapView` sin fugas. |
+| **CP-MAP-04** | Exploración Offline desde Room SSOT | Android (Room `BundledSQLiteDriver`) | Dispositivo sin red con *spots* cacheados previamente. | `Flow<List<SpotEntity>>` emite los *spots* locales y se muestra el indicador discreto de modo sin conexión. |
+
+### 3.3. Alta de Spot, Offline-First, Multimedia y Edge AI (`RF-07`, `RF-08`, `RF-09`, `RF-10` — `VISTA-04`)
+| ID | Caso de Prueba | Capa | Entrada / Precondición | Resultado Esperado |
+| :--- | :--- | :--- | :--- | :--- |
+| **CP-SPOT-01** | Creación Offline en Room con UUID en cliente | Android (Room + `BundledSQLiteDriver`) | Usuario autenticado pulsa `GUARDAR SPOT` sin cobertura. | Se genera UUID en cliente, se guarda en Room con estado `PENDIENTE_SYNC`, WebP en `filesDir` y se encola el worker. |
+| **CP-SPOT-02** | Sincronización diferida con `WorkManager` | Android (`TestListenableWorkerBuilder`) | Spot en `PENDIENTE_SYNC` y red disponible (`NetworkType.CONNECTED`). | Transición `PENDIENTE_SYNC` → `SINCRONIZANDO` → `SINCRONIZADO`; ante fallo transitorio pasa a `ERROR_SYNC` / reintento sin duplicar registro gracias al UUID. |
+| **CP-SPOT-03** | Compresión WebP y eliminación de metadatos EXIF | Android (`ExifInterface` 1.4.2+) | Imagen JPEG original con etiquetas GPS, modelo de cámara y orientación. | Archivo resultante en formato `image/webp` con peso reducido y sin etiquetas EXIF sensibles (`TAG_GPS_*`, `TAG_MAKE`, `TAG_MODEL` vacíos). |
+| **CP-SPOT-04** | Filtro visual Edge AI con LiteRT (`XNNPACK` / `GPU`) | Android (LiteRT) | Imagen válida de entorno urbano vs. imagen en negro / *spam*. | La imagen válida supera el umbral; el *spam* se rechaza localmente antes de solicitar URL prefirmada. |
+| **CP-SPOT-05** | Flujo de subida desacoplada S3 (*Presigned URL*) | Backend (Testcontainers LocalStack) | Solicitud de URL prefirmada + PUT directo del WebP + registro en `fotos_spot`. | El objeto queda almacenado en el bucket de LocalStack y `fotos_spot` persiste `object_key`, `image/webp` y `peso_bytes > 0`. |
+
+### 3.4. Validación Comunitaria y Moderación (`RF-06`, `RF-11`, `RF-12` — `VISTA-03`, `VISTA-05`)
+| ID | Caso de Prueba | Capa | Entrada / Precondición | Resultado Esperado |
+| :--- | :--- | :--- | :--- | :--- |
+| **CP-VAL-01** | Validación por proximidad GPS (`ST_DWithin` < 100 m) | Backend (Testcontainers PostGIS) | Usuario envía coordenadas a 40 m del *spot* vs. a 500 m. | Acepta el voto a 40 m; rechaza con error de dominio/negocio a 500 m. |
+| **CP-VAL-02** | Prevención de doble voto (`UNIQUE (spot_id, usuario_id)`) | Backend (PostGIS) | Mismo usuario intenta votar dos veces el mismo *spot*. | El segundo intento es rechazado manteniendo la integridad de `validaciones_spot`. |
+| **CP-VAL-03** | Bloqueo de *Mock Locations* y modo Offline en detalle | Android (ViewModel + MockK) | Proveedor de ubicación simulado (`isFromMockProvider`) o sin conexión. | Se bloquea el envío de validación mostrando aviso al usuario; el botón queda deshabilitado sin red. |
+| **CP-MOD-01** | Aprobación, archivo y gestión de catálogo (`ADMIN`) | Backend (`MockMvc` + `jwt()`) | Usuario con rol `ADMIN` aprueba/archiva un *spot* o añade un tipo en `tipos_obstaculo`. | El *spot* cambia a `PUBLICADO` o `ARCHIVADO` y el nuevo tipo queda disponible en el catálogo. |
+
+---
+
+## 4. Criterios de Aceptación y Comandos de Ejecución Local
+
+### Criterios de salida para la entrega
+1. **Backend:** Arranque limpio de migraciones Flyway con `ddl-auto: validate`, suite de `MockMvc` y Testcontainers (PostGIS + LocalStack) en verde al 100 %.
+2. **Android:** Compilación limpia y ejecución sin fallos de los tests unitarios JUnit 5 (ViewModels con Turbine/MockK, Room con `BundledSQLiteDriver`, `WorkManager` con `TestListenableWorkerBuilder` y limpieza EXIF).
+3. **Trazabilidad:** Todos los requisitos `RF-01` a `RF-12` cubiertos por al menos un caso de prueba automatizado o de verificación documentada.
+
+### Comandos de verificación local
+- **Backend (requiere Docker activo para Testcontainers):**
+  ```powershell
+  cd Backend
+  mvn test
+  ```
+- **Android (tests unitarios locales JUnit 5):**
+  ```powershell
+  cd Aplicacion
+  .\gradlew.bat testDebugUnitTest
+  ```
