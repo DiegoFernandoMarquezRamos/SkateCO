@@ -32,7 +32,7 @@ abstract class NetworkModule {
     abstract fun bindS3DirectUploader(impl: OkHttpS3DirectUploader): S3DirectUploader
 
     companion object {
-        private const val LOCAL_BASE_URL = "http://10.0.2.2:8080/"
+        private const val LOCAL_BASE_URL = "http://10.0.2.2:8081/"
 
         @Provides
         @Singleton
