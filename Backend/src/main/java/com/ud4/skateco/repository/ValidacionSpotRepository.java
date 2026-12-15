@@ -9,4 +9,6 @@ public interface ValidacionSpotRepository extends JpaRepository<ValidacionSpot, 
     boolean existsBySpotIdAndUsuarioId(UUID spotId, UUID usuarioId);
 
     long countBySpotIdAndVotoPositivoTrue(UUID spotId);
+
+    long countByUsuarioId(UUID usuarioId);
 }

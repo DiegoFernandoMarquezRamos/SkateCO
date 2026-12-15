@@ -22,9 +22,11 @@ app:
     expiration-ms: 86400000
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:4566}
+    public-endpoint: ${S3_PUBLIC_ENDPOINT:}
     region: ${S3_REGION:eu-west-1}
     bucket: ${S3_BUCKET:skateco-spots}
     access-key: ${S3_ACCESS_KEY:test}
     secret-key: ${S3_SECRET_KEY:test}
     presign-expiration-seconds: 300
+    presign-read-expiration-seconds: 3600
     path-style-access: true

@@ -1,7 +1,10 @@
 package com.ud4.skateco;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -9,12 +12,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ud4.skateco.config.S3BucketInitializer;
+import com.ud4.skateco.dto.spot.CreateSpotRequest;
 import com.ud4.skateco.dto.spot.PhotoConfirmRequest;
 import com.ud4.skateco.dto.spot.PhotoPresignRequest;
+import com.ud4.skateco.entity.CredencialUsuario;
+import com.ud4.skateco.entity.EstadoSuelo;
 import com.ud4.skateco.entity.FotoSpot;
+import com.ud4.skateco.entity.RolUsuario;
 import com.ud4.skateco.entity.Spot;
+import com.ud4.skateco.entity.Usuario;
 import com.ud4.skateco.repository.FotoSpotRepository;
 import com.ud4.skateco.repository.SpotRepository;
+import com.ud4.skateco.repository.UsuarioRepository;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -27,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.localstack.LocalStackContainer;
@@ -38,6 +48,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
 class PhotoPresignIntegrationTest extends AbstractPostgisIntegrationTest {
 
@@ -88,8 +99,14 @@ class PhotoPresignIntegrationTest extends AbstractPostgisIntegrationTest {
     @Autowired
     private FotoSpotRepository fotoSpotRepository;
 
+    @Autowired
+    private UsuarioRepository usuarioRepository;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
     @Test
-    void cp11_presignedPutDirectToLocalStackAndConfirmInPostgres() throws Exception {
+    void cp11_presignedPutAndGetDirectToLocalStackAndConfirmInPostgres() throws Exception {
         // Re-running initializer confirms idempotency (bucket already auto-created on startup)
         s3BucketInitializer.run(null);
 
@@ -142,26 +159,120 @@ class PhotoPresignIntegrationTest extends AbstractPostgisIntegrationTest {
         HttpResponse<Void> putResponse = httpClient.send(putRequest, HttpResponse.BodyHandlers.discarding());
         assertThat(putResponse.statusCode()).isBetween(200, 299);
 
-        // 3. Confirm photo metadata in PostgreSQL
-        mockMvc.perform(post("/api/spots/{spotId}/photos/confirm", spotId)
+        // 3. Confirm photo metadata in PostgreSQL and receive presigned GET url
+        String confirmJson = mockMvc.perform(post("/api/spots/{spotId}/photos/confirm", spotId)
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 new PhotoConfirmRequest(objectKey, "image/webp", webpBytes.length))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.objectKey").value(objectKey))
+                .andExpect(jsonPath("$.url").isNotEmpty())
                 .andExpect(jsonPath("$.formato").value("image/webp"))
-                .andExpect(jsonPath("$.pesoBytes").value(webpBytes.length));
+                .andExpect(jsonPath("$.pesoBytes").value(webpBytes.length))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        String presignedReadUrl = objectMapper.readTree(confirmJson).get("url").asText();
+        assertThat(presignedReadUrl).contains(objectKey);
+
+        // 4. Direct HTTP GET on presigned read URL returns exact WebP bytes
+        HttpRequest getRequest = HttpRequest.newBuilder()
+                .uri(URI.create(presignedReadUrl))
+                .GET()
+                .build();
+        HttpResponse<byte[]> getResponse = httpClient.send(getRequest, HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(getResponse.statusCode()).isEqualTo(200);
+        assertThat(getResponse.body()).isEqualTo(webpBytes);
+
+        // 5. GET /api/spots/{spotId} includes presigned GET url in fotos
+        mockMvc.perform(get("/api/spots/{id}", spotId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fotos[0].url").isNotEmpty());
 
         List<FotoSpot> savedFotos = fotoSpotRepository.findBySpotId(spotId);
         assertThat(savedFotos).anyMatch(f -> f.getObjectKey().equals(objectKey)
                 && "image/webp".equals(f.getFormato())
                 && f.getPesoBytes() == webpBytes.length);
 
-        // 4. Verify object exists in LocalStack S3
+        // 6. Verify object exists in LocalStack S3
         HeadObjectResponse head = s3Client.headObject(
                 HeadObjectRequest.builder().bucket(BUCKET).key(objectKey).build());
         assertThat(head.contentLength()).isEqualTo(webpBytes.length);
         assertThat(head.contentType()).isEqualTo("image/webp");
+    }
+
+    @Test
+    void deleteSpotRemovesS3ObjectsAfterCommit() throws Exception {
+        Usuario owner = new Usuario();
+        owner.setUsername("s3owner_" + UUID.randomUUID().toString().substring(0, 8));
+        owner.setEmail(owner.getUsername() + "@skateco.es");
+        owner.setRol(RolUsuario.USER);
+        CredencialUsuario cred = new CredencialUsuario();
+        cred.setPasswordHash(passwordEncoder.encode("Pass1234!"));
+        owner.setCredencial(cred);
+        UUID ownerId = usuarioRepository.save(owner).getId();
+
+        CreateSpotRequest createRequest = new CreateSpotRequest(
+                "Spot Con Foto S3",
+                "Para probar borrado post-commit",
+                EstadoSuelo.LISO,
+                -3.70,
+                40.42,
+                List.of()
+        );
+        String createdJson = mockMvc.perform(post("/api/spots")
+                        .with(jwt().jwt(j -> j.subject(ownerId.toString()).claim("role", "USER"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createRequest)))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        UUID spotId = UUID.fromString(objectMapper.readTree(createdJson).get("id").asText());
+
+        byte[] webpBytes = "RIFF\u0000\u0000\u0000\u0000WEBPVP8 ".getBytes(StandardCharsets.ISO_8859_1);
+        String presignJson = mockMvc.perform(post("/api/spots/{spotId}/photos/presign", spotId)
+                        .with(jwt().jwt(j -> j.subject(ownerId.toString()).claim("role", "USER"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new PhotoPresignRequest("image/webp", webpBytes.length))))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        JsonNode presignNode = objectMapper.readTree(presignJson);
+        String uploadUrl = presignNode.get("uploadUrl").asText();
+        String objectKey = presignNode.get("objectKey").asText();
+
+        HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create(uploadUrl))
+                        .header("Content-Type", "image/webp")
+                        .PUT(HttpRequest.BodyPublishers.ofByteArray(webpBytes))
+                        .build(),
+                HttpResponse.BodyHandlers.discarding());
+
+        mockMvc.perform(post("/api/spots/{spotId}/photos/confirm", spotId)
+                        .with(jwt().jwt(j -> j.subject(ownerId.toString()).claim("role", "USER"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new PhotoConfirmRequest(objectKey, "image/webp", webpBytes.length))))
+                .andExpect(status().isCreated());
+
+        // Delete spot as owner -> 204 and S3 object deleted after commit
+        mockMvc.perform(delete("/api/spots/{id}", spotId)
+                        .with(jwt().jwt(j -> j.subject(ownerId.toString()).claim("role", "USER"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isNoContent());
+
+        assertThat(spotRepository.existsById(spotId)).isFalse();
+        assertThatThrownBy(() -> s3Client.headObject(
+                HeadObjectRequest.builder().bucket(BUCKET).key(objectKey).build()))
+                .isInstanceOf(NoSuchKeyException.class);
     }
 }

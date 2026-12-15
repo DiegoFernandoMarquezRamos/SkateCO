@@ -8,6 +8,8 @@ import java.util.UUID;
 
 public record SpotResponse(
         UUID id,
+        UUID creadorId,
+        String creadorUsername,
         String nombre,
         String descripcion,
         EstadoSuelo estadoSuelo,
@@ -30,6 +32,7 @@ public record SpotResponse(
     public record FotoResponse(
             UUID id,
             String objectKey,
+            String url,
             String formato,
             int pesoBytes
     ) {

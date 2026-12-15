@@ -1,5 +1,6 @@
 package com.ud4.skateco.repository;
 
+import com.ud4.skateco.entity.RolUsuario;
 import com.ud4.skateco.entity.Usuario;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,4 +15,10 @@ public interface UsuarioRepository extends JpaRepository<Usuario, UUID> {
     boolean existsByEmailIgnoreCase(String email);
 
     boolean existsByUsernameIgnoreCase(String username);
+
+    boolean existsByEmailIgnoreCaseAndIdNot(String email, UUID id);
+
+    boolean existsByUsernameIgnoreCaseAndIdNot(String username, UUID id);
+
+    long countByRol(RolUsuario rol);
 }

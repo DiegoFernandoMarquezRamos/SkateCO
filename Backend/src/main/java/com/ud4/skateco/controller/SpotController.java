@@ -5,6 +5,7 @@ import com.ud4.skateco.dto.spot.PhotoConfirmRequest;
 import com.ud4.skateco.dto.spot.PhotoPresignRequest;
 import com.ud4.skateco.dto.spot.PhotoPresignResponse;
 import com.ud4.skateco.dto.spot.SpotResponse;
+import com.ud4.skateco.dto.spot.UpdateSpotRequest;
 import com.ud4.skateco.dto.spot.ValidateSpotRequest;
 import com.ud4.skateco.dto.spot.ValidacionResponse;
 import com.ud4.skateco.service.SpotPhotoService;
@@ -14,9 +15,12 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -61,6 +65,30 @@ public class SpotController {
         return ResponseEntity.status(HttpStatus.CREATED).body(spotService.create(userId, request));
     }
 
+    @PatchMapping("/{id}")
+    public SpotResponse update(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt,
+            Authentication authentication,
+            @Valid @RequestBody UpdateSpotRequest request
+    ) {
+        UUID actingUserId = tryParseUuid(jwt != null ? jwt.getSubject() : null);
+        boolean isAdmin = hasAdminRole(authentication, jwt);
+        return spotService.update(id, actingUserId, isAdmin, request);
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt,
+            Authentication authentication
+    ) {
+        UUID actingUserId = tryParseUuid(jwt != null ? jwt.getSubject() : null);
+        boolean isAdmin = hasAdminRole(authentication, jwt);
+        spotService.delete(id, actingUserId, isAdmin);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{id}/validaciones")
     public ResponseEntity<ValidacionResponse> validate(
             @PathVariable UUID id,
@@ -87,5 +115,24 @@ public class SpotController {
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(spotPhotoService.confirmUpload(spotId, request));
+    }
+
+    private boolean hasAdminRole(Authentication authentication, Jwt jwt) {
+        if (authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))) {
+            return true;
+        }
+        return jwt != null && "ADMIN".equalsIgnoreCase(jwt.getClaimAsString("role"));
+    }
+
+    private UUID tryParseUuid(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 }
