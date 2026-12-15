@@ -1,7 +1,11 @@
 package com.ud4.skateco.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,9 +18,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.MyLocation
@@ -39,14 +48,24 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -70,6 +89,7 @@ import com.ud4.skateco.ui.theme.TextWhite
 import com.ud4.skateco.ui.theme.UrethaneLime
 import com.ud4.skateco.ui.viewmodel.MapUiState
 import com.ud4.skateco.ui.viewmodel.MapViewModel
+import kotlinx.coroutines.launch
 
 /**
  * VISTA-02: Mapa Principal y Explorador de Spots (Main Map & Explorer)
@@ -174,7 +194,7 @@ internal fun MapScreenContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(vertical = 12.dp)
             ) {
                 if (uiState.isOffline) {
                     Surface(
@@ -182,6 +202,7 @@ internal fun MapScreenContent(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
                             .padding(bottom = 8.dp)
                     ) {
                         Text(
@@ -196,7 +217,9 @@ internal fun MapScreenContent(
                 OutlinedTextField(
                     value = uiState.searchQuery,
                     onValueChange = onSearchQueryChanged,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                     shape = RoundedCornerShape(16.dp),
                     placeholder = {
                         Text(
@@ -236,40 +259,12 @@ internal fun MapScreenContent(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    obstacleFilters.forEach { (code, label) ->
-                        val isSelected = uiState.selectedObstacle == code
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { onObstacleSelected(code) },
-                            label = {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = ConcreteSurface,
-                                labelColor = TextMuted,
-                                selectedContainerColor = UrethaneLime,
-                                selectedLabelColor = LimeOnContainer
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = isSelected,
-                                borderColor = SurfaceBorder,
-                                selectedBorderColor = UrethaneLime
-                            )
-                        )
-                    }
-                }
+                ObstacleFilterBar(
+                    filters = obstacleFilters,
+                    selectedObstacle = uiState.selectedObstacle,
+                    onObstacleSelected = onObstacleSelected,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             uiState.selectedSpot?.let { selectedSpot ->
@@ -287,6 +282,166 @@ internal fun MapScreenContent(
 }
 
 @Composable
+private fun ObstacleFilterBar(
+    filters: List<Pair<String, String>>,
+    selectedObstacle: String,
+    onObstacleSelected: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val canScrollForward by remember { derivedStateOf { listState.canScrollForward } }
+    val canScrollBackward by remember { derivedStateOf { listState.canScrollBackward } }
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(
+                start = if (canScrollBackward) 44.dp else 16.dp,
+                end = if (canScrollForward) 44.dp else 16.dp
+            ),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    val fadeWidthPx = 36.dp.toPx()
+                    val isRtl = layoutDirection == LayoutDirection.Rtl
+                    val fadeLeft = if (isRtl) canScrollForward else canScrollBackward
+                    val fadeRight = if (isRtl) canScrollBackward else canScrollForward
+
+                    if (fadeLeft && size.width > fadeWidthPx) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, Color.Black),
+                                startX = 0f,
+                                endX = fadeWidthPx
+                            ),
+                            topLeft = Offset.Zero,
+                            size = Size(fadeWidthPx, size.height),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+                    if (fadeRight && size.width > fadeWidthPx) {
+                        val startX = size.width - fadeWidthPx
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Black, Color.Transparent),
+                                startX = startX,
+                                endX = size.width
+                            ),
+                            topLeft = Offset(startX, 0f),
+                            size = Size(fadeWidthPx, size.height),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+                }
+        ) {
+            items(filters, key = { it.first }) { (code, label) ->
+                val isSelected = selectedObstacle == code
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onObstacleSelected(code) },
+                    label = {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                        )
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = ConcreteSurface,
+                        labelColor = TextMuted,
+                        selectedContainerColor = UrethaneLime,
+                        selectedLabelColor = LimeOnContainer
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isSelected,
+                        borderColor = SurfaceBorder,
+                        selectedBorderColor = UrethaneLime
+                    )
+                )
+            }
+        }
+
+        // Indicador interactivo izquierdo cuando ya se ha desplazado
+        AnimatedVisibility(
+            visible = canScrollBackward,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 6.dp)
+        ) {
+            ScrollChevronPill(
+                isForward = false,
+                contentDescription = "Tipos de obstáculo anteriores",
+                onClick = {
+                    coroutineScope.launch {
+                        listState.animateScrollBy(-220f)
+                    }
+                }
+            )
+        }
+
+        // Indicador interactivo derecho cuando quedan chips ocultos
+        AnimatedVisibility(
+            visible = canScrollForward,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 6.dp)
+        ) {
+            ScrollChevronPill(
+                isForward = true,
+                contentDescription = "Más tipos de obstáculo",
+                onClick = {
+                    coroutineScope.launch {
+                        listState.animateScrollBy(220f)
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScrollChevronPill(
+    isForward: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = ConcreteSurface.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, SurfaceBorder),
+        shadowElevation = 4.dp,
+        modifier = Modifier.size(32.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = if (isForward) {
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight
+                } else {
+                    Icons.AutoMirrored.Filled.KeyboardArrowLeft
+                },
+                contentDescription = contentDescription,
+                tint = UrethaneLime,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun SpotPreviewCard(
     spot: Spot,
     modifier: Modifier = Modifier,
@@ -296,7 +451,7 @@ private fun SpotPreviewCard(
         modifier = modifier,
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = ConcreteSurface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder)
+        border = BorderStroke(1.dp, SurfaceBorder)
     ) {
         Row(
             modifier = Modifier

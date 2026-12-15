@@ -1,7 +1,18 @@
 package com.ud4.skateco.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -9,11 +20,30 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,12 +59,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.ud4.skateco.ui.theme.*
+import com.ud4.skateco.ui.theme.AsphaltDark
+import com.ud4.skateco.ui.theme.ConcreteSurface
+import com.ud4.skateco.ui.theme.ConcreteSurfaceVariant
+import com.ud4.skateco.ui.theme.DangerRed
+import com.ud4.skateco.ui.theme.LimeOnContainer
+import com.ud4.skateco.ui.theme.SCOTheme
+import com.ud4.skateco.ui.theme.SurfaceBorder
+import com.ud4.skateco.ui.theme.TextMuted
+import com.ud4.skateco.ui.theme.TextWhite
+import com.ud4.skateco.ui.theme.UrethaneLime
+import com.ud4.skateco.ui.viewmodel.AuthMode
 import com.ud4.skateco.ui.viewmodel.LoginUiState
 import com.ud4.skateco.ui.viewmodel.LoginViewModel
 
 /**
- * VISTA-01: Autenticación y Acceso (Login / Gateway)
+ * VISTA-01: Autenticación y Acceso (Login / Registro / Invitado)
  * Plataforma: Android Jetpack Compose (Material Theme 3)
  */
 @Composable
@@ -53,9 +93,12 @@ fun LoginScreen(
 
     LoginScreenContent(
         uiState = uiState,
+        onModeChanged = viewModel::onModeChanged,
+        onUsernameChanged = viewModel::onUsernameChanged,
         onEmailChanged = viewModel::onEmailChanged,
         onPasswordChanged = viewModel::onPasswordChanged,
-        onSignInClick = viewModel::signIn,
+        onConfirmPasswordChanged = viewModel::onConfirmPasswordChanged,
+        onSubmitClick = viewModel::submit,
         onContinueAsGuestClick = viewModel::continueAsGuest,
         onForgotPasswordClick = onForgotPasswordClick
     )
@@ -64,16 +107,27 @@ fun LoginScreen(
 @Composable
 internal fun LoginScreenContent(
     uiState: LoginUiState,
+    onModeChanged: (AuthMode) -> Unit,
+    onUsernameChanged: (String) -> Unit,
     onEmailChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
-    onSignInClick: () -> Unit,
+    onConfirmPasswordChanged: (String) -> Unit,
+    onSubmitClick: () -> Unit,
     onContinueAsGuestClick: () -> Unit,
     onForgotPasswordClick: () -> Unit
 ) {
-    val email = uiState.email
-    val password = uiState.password
     var isPasswordVisible by rememberSaveable { mutableStateOf(false) }
-    var keepSignedIn by rememberSaveable { mutableStateOf(true) }
+    var isConfirmPasswordVisible by rememberSaveable { mutableStateOf(false) }
+
+    val textFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = UrethaneLime,
+        unfocusedBorderColor = SurfaceBorder,
+        focusedTextColor = TextWhite,
+        unfocusedTextColor = TextWhite,
+        cursorColor = UrethaneLime,
+        focusedContainerColor = AsphaltDark,
+        unfocusedContainerColor = AsphaltDark
+    )
 
     Scaffold(
         containerColor = AsphaltDark,
@@ -88,13 +142,10 @@ internal fun LoginScreenContent(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
             // Branding / Isotipo SCO
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // Isotipo Geométrico SCO
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     modifier = Modifier
                         .size(72.dp)
@@ -102,13 +153,10 @@ internal fun LoginScreenContent(
                         .background(ConcreteSurface),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "⚡",
-                        fontSize = 32.sp
-                    )
+                    Text(text = "⚡", fontSize = 32.sp)
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
                     text = "SCO",
@@ -125,135 +173,255 @@ internal fun LoginScreenContent(
                 )
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            // Formulario de Credenciales
+            // Tarjeta de Acceso / Registro
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = ConcreteSurface
-                )
+                colors = CardDefaults.cardColors(containerColor = ConcreteSurface)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(20.dp)
                 ) {
+                    // Selector segmentado: Iniciar Sesión | Crear Cuenta
+                    AuthModeSegmentedToggle(
+                        selectedMode = uiState.mode,
+                        enabled = !uiState.isLoading,
+                        onModeSelected = onModeChanged
+                    )
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    // Campo Usuario (solo en modo REGISTER)
+                    if (uiState.mode == AuthMode.REGISTER) {
+                        Text(
+                            text = "USUARIO",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                        OutlinedTextField(
+                            value = uiState.username,
+                            onValueChange = onUsernameChanged,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("skater_madrid", color = TextMuted) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = "Usuario",
+                                    tint = TextMuted
+                                )
+                            },
+                            supportingText = {
+                                Text(
+                                    text = "Entre 3 y 30 caracteres",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (uiState.username.isNotEmpty() && !uiState.isUsernameValid) {
+                                        DangerRed
+                                    } else {
+                                        TextMuted
+                                    }
+                                )
+                            },
+                            isError = uiState.username.isNotEmpty() && !uiState.isUsernameValid,
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction = ImeAction.Next
+                            ),
+                            colors = textFieldColors
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+
                     // Campo Email
                     Text(
-                        text = "EMAIL",
+                        text = "CORREO ELECTRÓNICO",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMuted,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
                     OutlinedTextField(
-                        value = email,
+                        value = uiState.email,
                         onValueChange = onEmailChanged,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        placeholder = { Text("skater@ejemplo.com", color = TextMuted) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Email,
-                                contentDescription = "Email Icon",
+                                contentDescription = "Correo electrónico",
                                 tint = TextMuted
                             )
                         },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = ConcreteSurfaceVariant,
-                            unfocusedContainerColor = ConcreteSurfaceVariant,
-                            focusedBorderColor = UrethaneLime,
-                            unfocusedBorderColor = SurfaceBorder,
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite
-                        ),
+                        isError = uiState.email.isNotEmpty() && !uiState.isEmailValid,
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Email,
                             imeAction = ImeAction.Next
-                        )
+                        ),
+                        colors = textFieldColors
                     )
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                    // Campo Password
+                    // Campo Contraseña
                     Text(
-                        text = "PASSWORD",
+                        text = "CONTRASEÑA",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMuted,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
                     OutlinedTextField(
-                        value = password,
+                        value = uiState.password,
                         onValueChange = onPasswordChanged,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        placeholder = { Text("••••••••", color = TextMuted) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Lock,
-                                contentDescription = "Lock Icon",
+                                contentDescription = "Contraseña",
                                 tint = TextMuted
                             )
                         },
                         trailingIcon = {
                             IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
                                 Icon(
-                                    imageVector = if (isPasswordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    contentDescription = "Toggle Password Visibility",
+                                    imageVector = if (isPasswordVisible) {
+                                        Icons.Default.VisibilityOff
+                                    } else {
+                                        Icons.Default.Visibility
+                                    },
+                                    contentDescription = if (isPasswordVisible) {
+                                        "Ocultar contraseña"
+                                    } else {
+                                        "Mostrar contraseña"
+                                    },
                                     tint = TextMuted
                                 )
                             }
                         },
-                        visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = ConcreteSurfaceVariant,
-                            unfocusedContainerColor = ConcreteSurfaceVariant,
-                            focusedBorderColor = UrethaneLime,
-                            unfocusedBorderColor = SurfaceBorder,
-                            focusedTextColor = TextWhite,
-                            unfocusedTextColor = TextWhite
-                        ),
+                        supportingText = if (uiState.mode == AuthMode.REGISTER) {
+                            {
+                                Text(
+                                    text = "Mínimo 8 caracteres",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (uiState.password.isNotEmpty() && !uiState.isPasswordValidForRegister) {
+                                        DangerRed
+                                    } else {
+                                        TextMuted
+                                    }
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        isError = uiState.mode == AuthMode.REGISTER &&
+                            uiState.password.isNotEmpty() &&
+                            !uiState.isPasswordValidForRegister,
+                        visualTransformation = if (isPasswordVisible) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done
-                        )
+                            imeAction = if (uiState.mode == AuthMode.REGISTER) ImeAction.Next else ImeAction.Done
+                        ),
+                        colors = textFieldColors
                     )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    // Campo Confirmar Contraseña (solo en modo REGISTER)
+                    if (uiState.mode == AuthMode.REGISTER) {
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                    // Opciones auxiliares: Recordar sesión y Olvidé contraseña
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = keepSignedIn,
-                                onCheckedChange = { keepSignedIn = it },
-                                colors = CheckboxDefaults.colors(
-                                    checkedColor = UrethaneLime,
-                                    checkmarkColor = LimeOnContainer,
-                                    uncheckedColor = TextMuted
+                        Text(
+                            text = "CONFIRMAR CONTRASEÑA",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                        OutlinedTextField(
+                            value = uiState.confirmPassword,
+                            onValueChange = onConfirmPasswordChanged,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Repite tu contraseña", color = TextMuted) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = "Confirmar contraseña",
+                                    tint = TextMuted
                                 )
-                            )
-                            Text(
-                                text = "Keep me signed in",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextMuted
-                            )
-                        }
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { isConfirmPasswordVisible = !isConfirmPasswordVisible }
+                                ) {
+                                    Icon(
+                                        imageVector = if (isConfirmPasswordVisible) {
+                                            Icons.Default.VisibilityOff
+                                        } else {
+                                            Icons.Default.Visibility
+                                        },
+                                        contentDescription = if (isConfirmPasswordVisible) {
+                                            "Ocultar confirmación"
+                                        } else {
+                                            "Mostrar confirmación"
+                                        },
+                                        tint = TextMuted
+                                    )
+                                }
+                            },
+                            supportingText = if (uiState.confirmPassword.isNotEmpty() && !uiState.passwordsMatch) {
+                                {
+                                    Text(
+                                        text = "Las contraseñas no coinciden",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = DangerRed
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            isError = uiState.confirmPassword.isNotEmpty() && !uiState.passwordsMatch,
+                            visualTransformation = if (isConfirmPasswordVisible) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            colors = textFieldColors
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.height(6.dp))
 
-                        TextButton(
-                            onClick = onForgotPasswordClick,
-                            contentPadding = PaddingValues(0.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Forgot password?",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextMuted
-                            )
+                            TextButton(
+                                onClick = onForgotPasswordClick,
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Text(
+                                    text = "¿Olvidaste tu contraseña?",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMuted
+                                )
+                            }
                         }
                     }
 
@@ -266,12 +434,12 @@ internal fun LoginScreenContent(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
 
-                    // Botón Principal Sign In
+                    // Botón Principal: Iniciar Sesión / Crear Cuenta
                     Button(
-                        onClick = onSignInClick,
-                        enabled = !uiState.isLoading && uiState.isEmailValid && password.isNotBlank(),
+                        onClick = onSubmitClick,
+                        enabled = uiState.canSubmit,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
@@ -289,7 +457,11 @@ internal fun LoginScreenContent(
                             )
                         } else {
                             Text(
-                                text = "SIGN IN  ➔",
+                                text = if (uiState.mode == AuthMode.REGISTER) {
+                                    "CREAR CUENTA  ➔"
+                                } else {
+                                    "INICIAR SESIÓN  ➔"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Black
                             )
@@ -298,9 +470,9 @@ internal fun LoginScreenContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-            // Separador OR y Acceso de Invitado
+            // Separador y Acceso de Invitado
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth()
@@ -309,30 +481,25 @@ internal fun LoginScreenContent(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    HorizontalDivider(
-                        modifier = Modifier.weight(1f),
-                        color = SurfaceBorder
-                    )
+                    HorizontalDivider(modifier = Modifier.weight(1f), color = SurfaceBorder)
                     Text(
-                        text = "OR",
+                        text = "O",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMuted,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
-                    HorizontalDivider(
-                        modifier = Modifier.weight(1f),
-                        color = SurfaceBorder
-                    )
+                    HorizontalDivider(modifier = Modifier.weight(1f), color = SurfaceBorder)
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 TextButton(
                     onClick = onContinueAsGuestClick,
+                    enabled = !uiState.isLoading,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Continue as Guest (Explore Map)",
+                        text = "Continuar como Invitado (Explorar Mapa)",
                         style = MaterialTheme.typography.titleMedium,
                         color = TextWhite,
                         textDecoration = TextDecoration.Underline,
@@ -341,9 +508,8 @@ internal fun LoginScreenContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // Footer con Versión
             Text(
                 text = "SCO / BUILD 2.4.1",
                 style = MaterialTheme.typography.labelSmall,
@@ -354,15 +520,80 @@ internal fun LoginScreenContent(
     }
 }
 
+@Composable
+private fun AuthModeSegmentedToggle(
+    selectedMode: AuthMode,
+    enabled: Boolean,
+    onModeSelected: (AuthMode) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = AsphaltDark,
+        border = BorderStroke(1.dp, SurfaceBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            AuthModeTab(
+                label = "Iniciar Sesión",
+                selected = selectedMode == AuthMode.SIGN_IN,
+                enabled = enabled,
+                onClick = { onModeSelected(AuthMode.SIGN_IN) },
+                modifier = Modifier.weight(1f)
+            )
+            AuthModeTab(
+                label = "Crear Cuenta",
+                selected = selectedMode == AuthMode.REGISTER,
+                enabled = enabled,
+                onClick = { onModeSelected(AuthMode.REGISTER) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthModeTab(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(40.dp),
+        shape = RoundedCornerShape(9.dp),
+        color = if (selected) UrethaneLime else ConcreteSurfaceVariant.copy(alpha = 0f)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) LimeOnContainer else TextMuted
+            )
+        }
+    }
+}
+
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 fun LoginScreenPreview() {
     SCOTheme {
         LoginScreenContent(
-            uiState = LoginUiState(),
+            uiState = LoginUiState(mode = AuthMode.REGISTER),
+            onModeChanged = {},
+            onUsernameChanged = {},
             onEmailChanged = {},
             onPasswordChanged = {},
-            onSignInClick = {},
+            onConfirmPasswordChanged = {},
+            onSubmitClick = {},
             onContinueAsGuestClick = {},
             onForgotPasswordClick = {}
         )
