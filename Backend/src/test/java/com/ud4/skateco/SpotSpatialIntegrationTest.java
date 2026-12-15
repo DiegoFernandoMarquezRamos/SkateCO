@@ -3,6 +3,7 @@ package com.ud4.skateco;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -13,6 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ud4.skateco.dto.spot.CreateSpotRequest;
 import com.ud4.skateco.dto.spot.CreateTipoObstaculoRequest;
 import com.ud4.skateco.dto.spot.UpdateSpotEstadoRequest;
+import com.ud4.skateco.dto.spot.UpdateSpotRequest;
 import com.ud4.skateco.dto.spot.ValidateSpotRequest;
 import com.ud4.skateco.entity.CredencialUsuario;
 import com.ud4.skateco.entity.EstadoSpot;
@@ -195,5 +197,93 @@ class SpotSpatialIntegrationTest extends AbstractPostgisIntegrationTest {
                                 new CreateTipoObstaculoRequest("POLE_JAM", "Pole Jam"))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.codigo").value("POLE_JAM"));
+    }
+
+    @Test
+    void patchAndDeleteSpotEnforceCreatorOrAdminOwnership() throws Exception {
+        Usuario creator = createTestUser("own_" + UUID.randomUUID().toString().substring(0, 6));
+        Usuario stranger = createTestUser("str_" + UUID.randomUUID().toString().substring(0, 6));
+
+        String createdJson = mockMvc.perform(post("/api/spots")
+                        .with(jwt().jwt(j -> j.subject(creator.getId().toString()).claim("role", "USER"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateSpotRequest(
+                                "Spot Editable",
+                                "Original",
+                                EstadoSuelo.RUGOSO,
+                                -3.69,
+                                40.42,
+                                List.of(new CreateSpotRequest.ObstaculoInput("STAIRS", "6 escalones"))
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.creadorId").value(creator.getId().toString()))
+                .andExpect(jsonPath("$.creadorUsername").value(creator.getUsername()))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        UUID spotId = UUID.fromString(objectMapper.readTree(createdJson).get("id").asText());
+
+        // Another USER cannot PATCH -> 403
+        mockMvc.perform(patch("/api/spots/{id}", spotId)
+                        .with(jwt().jwt(j -> j.subject(stranger.getId().toString()).claim("role", "USER"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new UpdateSpotRequest("Hijack", null, null, null, null, null))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("FORBIDDEN"));
+
+        // Sending only longitud without latitud -> 400
+        mockMvc.perform(patch("/api/spots/{id}", spotId)
+                        .with(jwt().jwt(j -> j.subject(creator.getId().toString()).claim("role", "USER"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new UpdateSpotRequest(null, null, null, -3.70, null, null))))
+                .andExpect(status().isBadRequest());
+
+        // Creator can PATCH -> 200
+        mockMvc.perform(patch("/api/spots/{id}", spotId)
+                        .with(jwt().jwt(j -> j.subject(creator.getId().toString()).claim("role", "USER"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdateSpotRequest(
+                                "Spot Editado",
+                                "Actualizado",
+                                EstadoSuelo.LISO,
+                                -3.695,
+                                40.421,
+                                List.of(new CreateSpotRequest.ObstaculoInput("HANDRAIL", "Barandilla redonda"))
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nombre").value("Spot Editado"))
+                .andExpect(jsonPath("$.estadoSuelo").value("LISO"))
+                .andExpect(jsonPath("$.longitud").value(-3.695))
+                .andExpect(jsonPath("$.latitud").value(40.421))
+                .andExpect(jsonPath("$.obstaculos[0].codigo").value("HANDRAIL"));
+
+        // ADMIN can also PATCH -> 200
+        mockMvc.perform(patch("/api/spots/{id}", spotId)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new UpdateSpotRequest("Spot Moderado", null, null, null, null, null))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nombre").value("Spot Moderado"));
+
+        // Another USER cannot DELETE -> 403
+        mockMvc.perform(delete("/api/spots/{id}", spotId)
+                        .with(jwt().jwt(j -> j.subject(stranger.getId().toString()).claim("role", "USER"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isForbidden());
+
+        // ADMIN can DELETE -> 204
+        mockMvc.perform(delete("/api/spots/{id}", spotId)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/spots/{id}", spotId))
+                .andExpect(status().isNotFound());
     }
 }

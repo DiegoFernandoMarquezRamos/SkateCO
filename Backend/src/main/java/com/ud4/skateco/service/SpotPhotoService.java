@@ -71,6 +71,7 @@ public class SpotPhotoService {
         return new SpotResponse.FotoResponse(
                 saved.getId(),
                 saved.getObjectKey(),
+                presignedUrlService.generateReadUrl(saved.getObjectKey()),
                 saved.getFormato(),
                 saved.getPesoBytes()
         );

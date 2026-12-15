@@ -5,12 +5,19 @@ import com.ud4.skateco.entity.Spot;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface SpotRepository extends JpaRepository<Spot, UUID> {
 
     List<Spot> findByEstado(EstadoSpot estado);
+
+    long countByCreadorId(UUID creadorId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE Spot s SET s.creador = null WHERE s.creador.id = :usuarioId")
+    int detachCreator(@Param("usuarioId") UUID usuarioId);
 
     @Query(
             value = """
