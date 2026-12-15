@@ -24,12 +24,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ud4.skateco.ui.components.SpotPhoto
 import com.ud4.skateco.ui.theme.*
 import com.ud4.skateco.ui.viewmodel.SpotDetailUiState
 import com.ud4.skateco.ui.viewmodel.SpotDetailViewModel
@@ -185,29 +187,33 @@ internal fun SpotDetailScreenContent(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
         ) {
-            // 1. Cabecera Visual del Spot con Gradiente Urbano
+            // 1. Cabecera Visual del Spot (Foto real vía Coil 3 o Placeholder urbano)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(230.dp)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(ConcreteSurfaceVariant, AsphaltDark)
-                        )
-                    ),
+                    .height(230.dp),
                 contentAlignment = Alignment.Center
             ) {
-                // Ilustración / Placeholder de alta fidelidad
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = "🛹", fontSize = 64.sp)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "FOTO VERIFICADA POR LA COMUNIDAD",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = UrethaneLime,
-                        letterSpacing = 2.sp
-                    )
-                }
+                SpotPhoto(
+                    localPhotoPath = roomSpot?.localPhotoPath,
+                    remotePhotoUrl = roomSpot?.remotePhotoUrl,
+                    contentDescription = "Foto de ${spot.name}",
+                    contentScale = ContentScale.Crop,
+                    showVerticalScrim = true,
+                    modifier = Modifier.fillMaxSize(),
+                    placeholder = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(text = "🛹", fontSize = 64.sp)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "FOTO VERIFICADA POR LA COMUNIDAD",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = UrethaneLime,
+                                letterSpacing = 2.sp
+                            )
+                        }
+                    }
+                )
 
                 // Badge de estado de suelo superpuesto en la esquina inferior izquierda
                 val statusColor = when (spot.groundState) {

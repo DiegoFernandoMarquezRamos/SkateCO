@@ -50,6 +50,7 @@ data class ObstaculoSpotDto(
 data class FotoSpotDto(
     val id: String,
     val objectKey: String,
+    val url: String? = null,
     val formato: String,
     val pesoBytes: Long
 )
@@ -82,7 +83,7 @@ data class SpotDto(
             rating = if (votosPositivos > 0) 5.0f else 0f,
             validationCount = votosPositivos,
             localPhotoPath = null,
-            remotePhotoUrl = fotos.firstOrNull()?.objectKey,
+            remotePhotoUrl = fotos.firstOrNull()?.url,
             syncStatus = SyncStatus.SINCRONIZADO,
             updatedAtEpochMs = now
         )

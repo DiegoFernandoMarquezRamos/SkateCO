@@ -86,6 +86,8 @@ dependencies {
     // Multimedia & Edge AI
     implementation(libs.androidx.exifinterface)
     implementation(libs.litert)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
 
     // Network (Retrofit + OkHttp + Kotlinx Serialization)
     implementation(libs.retrofit)

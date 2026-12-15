@@ -57,6 +57,7 @@ class SpotRemoteDataSourceTest {
                 FotoSpotDto(
                     id = "foto-1",
                     objectKey = "spots/b2f1c9a0/photo1.webp",
+                    url = "http://localhost:4566/skateco-spots/spots/b2f1c9a0/photo1.webp?X-Amz-Signature=abc",
                     formato = "image/webp",
                     pesoBytes = 145230
                 )
@@ -72,7 +73,10 @@ class SpotRemoteDataSourceTest {
         assertEquals(-3.69, entity.longitude)
         assertEquals(40.425, entity.latitude)
         assertEquals(12, entity.validationCount)
-        assertEquals("spots/b2f1c9a0/photo1.webp", entity.remotePhotoUrl)
+        assertEquals(
+            "http://localhost:4566/skateco-spots/spots/b2f1c9a0/photo1.webp?X-Amz-Signature=abc",
+            entity.remotePhotoUrl
+        )
         assertEquals(SyncStatus.SINCRONIZADO, entity.syncStatus)
     }
 
@@ -117,17 +121,26 @@ class SpotRemoteDataSourceTest {
             expiresInSeconds = 300
         )
         coEvery { s3DirectUploader.putWebpBytes(any(), webpBytes) } just runs
+        val presignedReadUrl =
+            "http://localhost:4566/skateco-spots/spots/$serverId/img.webp?X-Amz-Signature=read1"
         coEvery {
             apiService.confirmPhoto(
                 serverId,
                 PhotoConfirmRequest("spots/$serverId/img.webp", "image/webp", webpBytes.size.toLong())
             )
-        } returns FotoSpotDto("foto-99", "spots/$serverId/img.webp", "image/webp", webpBytes.size.toLong())
+        } returns FotoSpotDto(
+            id = "foto-99",
+            objectKey = "spots/$serverId/img.webp",
+            url = presignedReadUrl,
+            formato = "image/webp",
+            pesoBytes = webpBytes.size.toLong()
+        )
 
         val result = dataSource.uploadSpot(localSpot)
 
         assertEquals(serverId, result.id)
-        assertEquals("spots/$serverId/img.webp", result.remotePhotoUrl)
+        assertEquals(presignedReadUrl, result.remotePhotoUrl)
+        assertEquals(photoFile.absolutePath, result.localPhotoPath)
         assertEquals(SyncStatus.SINCRONIZADO, result.syncStatus)
 
         coVerifyOrder {
