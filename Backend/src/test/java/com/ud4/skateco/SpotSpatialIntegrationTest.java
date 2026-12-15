@@ -84,6 +84,38 @@ class SpotSpatialIntegrationTest extends AbstractPostgisIntegrationTest {
     }
 
     @Test
+    void cp04_worldWideBoundingBoxReturnsPublishedSpotsAndRejectsInvertedBounds() throws Exception {
+        // World bbox (-180, -85, 180, 85) avoids PostGIS geography spherical degeneration
+        mockMvc.perform(get("/api/spots")
+                        .param("minLon", "-180")
+                        .param("minLat", "-85")
+                        .param("maxLon", "180")
+                        .param("maxLat", "85"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].nombre", hasItem("Plaza de Colón")))
+                .andExpect(jsonPath("$[*].nombre", hasItem("Skatepark Madrid Río")));
+
+        // World bbox combined with obstacle filter still filters accurately
+        mockMvc.perform(get("/api/spots")
+                        .param("minLon", "-180")
+                        .param("minLat", "-85")
+                        .param("maxLon", "180")
+                        .param("maxLat", "85")
+                        .param("obstaculos", "LEDGE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].nombre", hasItem("Plaza de Colón")))
+                .andExpect(jsonPath("$[*].nombre", not(hasItem("Skatepark Madrid Río"))));
+
+        // Inverted bbox (min > max) still returns 400 Bad Request
+        mockMvc.perform(get("/api/spots")
+                        .param("minLon", "10")
+                        .param("minLat", "40")
+                        .param("maxLon", "-10")
+                        .param("maxLat", "41"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void cp04_createSpotAndValidateProximityWithStDWithinAndUniqueVote() throws Exception {
         Usuario user = createTestUser(UUID.randomUUID().toString().substring(0, 8));
 

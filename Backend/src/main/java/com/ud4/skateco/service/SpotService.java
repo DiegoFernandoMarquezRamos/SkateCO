@@ -27,6 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class SpotService {
 
     private static final double VALIDATION_RADIUS_METERS = 100.0;
+    private static final double MAX_GEOGRAPHY_BBOX_LON_SPAN = 120.0;
+    private static final double MAX_GEOGRAPHY_BBOX_LAT_SPAN = 80.0;
 
     private final SpotRepository spotRepository;
     private final UsuarioRepository usuarioRepository;
@@ -60,18 +62,32 @@ public class SpotService {
                         .map(c -> c.trim().toUpperCase())
                         .toList();
 
-        List<Spot> spots;
         boolean hasBbox = minLon != null && minLat != null && maxLon != null && maxLat != null;
-        if (hasBbox) {
-            if (minLon > maxLon || minLat > maxLat) {
-                throw new DomainValidationException("Bounding box inválido: min debe ser menor o igual que max");
-            }
+        if (hasBbox && (minLon > maxLon || minLat > maxLat)) {
+            throw new DomainValidationException("Bounding box inválido: min debe ser menor o igual que max");
+        }
+
+        boolean isWideBbox = hasBbox
+                && ((maxLon - minLon) >= MAX_GEOGRAPHY_BBOX_LON_SPAN
+                        || (maxLat - minLat) >= MAX_GEOGRAPHY_BBOX_LAT_SPAN);
+
+        List<Spot> spots;
+        if (hasBbox && !isWideBbox) {
             spots = normalizedCodes.isEmpty()
                     ? spotRepository.findPublishedInBoundingBox(minLon, minLat, maxLon, maxLat)
                     : spotRepository.findPublishedInBoundingBoxByObstacleCodes(
                             minLon, minLat, maxLon, maxLat, normalizedCodes);
         } else {
             spots = spotRepository.findByEstado(EstadoSpot.PUBLICADO);
+            if (isWideBbox) {
+                spots = spots.stream()
+                        .filter(s -> {
+                            double lon = s.getGeometria().getX();
+                            double lat = s.getGeometria().getY();
+                            return lon >= minLon && lon <= maxLon && lat >= minLat && lat <= maxLat;
+                        })
+                        .toList();
+            }
             if (!normalizedCodes.isEmpty()) {
                 spots = spots.stream()
                         .filter(s -> s.getObstaculos().stream()
