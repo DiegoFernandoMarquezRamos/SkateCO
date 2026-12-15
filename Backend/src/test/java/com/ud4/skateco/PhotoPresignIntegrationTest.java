@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ud4.skateco.config.S3BucketInitializer;
 import com.ud4.skateco.dto.spot.PhotoConfirmRequest;
 import com.ud4.skateco.dto.spot.PhotoPresignRequest;
 import com.ud4.skateco.entity.FotoSpot;
@@ -35,7 +36,6 @@ import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
-import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 
@@ -65,7 +65,7 @@ class PhotoPresignIntegrationTest extends AbstractPostgisIntegrationTest {
     private static S3Client s3Client;
 
     @BeforeAll
-    static void initBucket() {
+    static void initS3Client() {
         s3Client = S3Client.builder()
                 .endpointOverride(LOCALSTACK.getEndpointOverride(LocalStackContainer.Service.S3))
                 .region(Region.of(LOCALSTACK.getRegion()))
@@ -74,9 +74,10 @@ class PhotoPresignIntegrationTest extends AbstractPostgisIntegrationTest {
                 ))
                 .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
                 .build();
-
-        s3Client.createBucket(CreateBucketRequest.builder().bucket(BUCKET).build());
     }
+
+    @Autowired
+    private S3BucketInitializer s3BucketInitializer;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -89,6 +90,9 @@ class PhotoPresignIntegrationTest extends AbstractPostgisIntegrationTest {
 
     @Test
     void cp11_presignedPutDirectToLocalStackAndConfirmInPostgres() throws Exception {
+        // Re-running initializer confirms idempotency (bucket already auto-created on startup)
+        s3BucketInitializer.run(null);
+
         Spot spot = spotRepository.findAll().stream().findFirst().orElseThrow();
         UUID spotId = spot.getId();
 
