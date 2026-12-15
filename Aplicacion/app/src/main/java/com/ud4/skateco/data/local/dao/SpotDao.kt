@@ -14,7 +14,7 @@ interface SpotDao {
     @Query(
         """
         SELECT * FROM spots
-        WHERE (:obstacleCode = 'ALL' OR obstacleCode = :obstacleCode)
+        WHERE (:obstacleCode = 'ALL' OR (',' || obstacleCode || ',') LIKE '%,' || :obstacleCode || ',%')
           AND (:query = '' OR name LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%')
         ORDER BY updatedAtEpochMs DESC
         """

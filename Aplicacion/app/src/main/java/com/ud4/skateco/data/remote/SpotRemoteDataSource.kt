@@ -2,6 +2,7 @@ package com.ud4.skateco.data.remote
 
 import com.ud4.skateco.data.local.entity.SpotEntity
 import com.ud4.skateco.domain.model.BoundingBox
+import com.ud4.skateco.domain.model.ObstacleCatalog
 import com.ud4.skateco.domain.model.SyncStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -80,12 +81,14 @@ class DefaultSpotRemoteDataSource @Inject constructor(
                 estadoSuelo = spot.groundState,
                 longitud = spot.longitude,
                 latitud = spot.latitude,
-                obstaculos = listOf(
-                    CreateObstaculoRequest(
-                        tipoCodigo = spot.obstacleCode,
-                        detalles = spot.obstacleLabel
-                    )
-                )
+                obstaculos = ObstacleCatalog.decodeCodes(spot.obstacleCode)
+                    .ifEmpty { listOf(ObstacleCatalog.DEFAULT_CODE) }
+                    .map { code ->
+                        CreateObstaculoRequest(
+                            tipoCodigo = code,
+                            detalles = ObstacleCatalog.labelFor(code)
+                        )
+                    }
             )
         )
 

@@ -1,6 +1,7 @@
 package com.ud4.skateco.data.remote
 
 import com.ud4.skateco.data.local.entity.SpotEntity
+import com.ud4.skateco.domain.model.ObstacleCatalog
 import com.ud4.skateco.domain.model.SyncStatus
 import kotlinx.serialization.Serializable
 import retrofit2.http.Body
@@ -70,13 +71,20 @@ data class SpotDto(
     val votosPositivos: Int = 0
 ) {
     fun toEntity(now: Long = System.currentTimeMillis()): SpotEntity {
-        val primaryObstacle = obstaculos.firstOrNull()
         return SpotEntity(
             id = id,
             name = nombre,
             description = descripcion,
-            obstacleCode = primaryObstacle?.codigo ?: "LEDGE",
-            obstacleLabel = primaryObstacle?.nombreEs ?: "Bordillo / Cajón",
+            obstacleCode = if (obstaculos.isEmpty()) {
+                ObstacleCatalog.DEFAULT_CODE
+            } else {
+                obstaculos.joinToString(ObstacleCatalog.SEPARATOR) { it.codigo }
+            },
+            obstacleLabel = if (obstaculos.isEmpty()) {
+                ObstacleCatalog.labelFor(ObstacleCatalog.DEFAULT_CODE)
+            } else {
+                obstaculos.joinToString(ObstacleCatalog.LABEL_SEPARATOR) { it.nombreEs }
+            },
             groundState = estadoSuelo,
             latitude = latitud,
             longitude = longitud,

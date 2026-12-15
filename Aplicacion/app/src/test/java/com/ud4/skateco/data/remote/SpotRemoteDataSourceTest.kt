@@ -169,8 +169,8 @@ class SpotRemoteDataSourceTest {
             id = "client-uuid-2",
             name = "Spot Sin Foto",
             description = "Solo texto",
-            obstacleCode = "STAIRS",
-            obstacleLabel = "Escaleras",
+            obstacleCode = "STAIRS,HANDRAIL",
+            obstacleLabel = "Escaleras · Barandilla",
             groundState = "RUGOSO",
             latitude = 40.42,
             longitude = -3.70,
@@ -192,6 +192,21 @@ class SpotRemoteDataSourceTest {
         val result = dataSource.uploadSpot(localSpot)
 
         assertEquals("server-uuid-2", result.id)
+        coVerify(exactly = 1) {
+            apiService.createSpot(
+                CreateSpotRequest(
+                    nombre = "Spot Sin Foto",
+                    descripcion = "Solo texto",
+                    estadoSuelo = "RUGOSO",
+                    longitud = -3.70,
+                    latitud = 40.42,
+                    obstaculos = listOf(
+                        CreateObstaculoRequest("STAIRS", "Escaleras"),
+                        CreateObstaculoRequest("HANDRAIL", "Barandilla")
+                    )
+                )
+            )
+        }
         coVerify(exactly = 0) { apiService.presignPhoto(any(), any()) }
         coVerify(exactly = 0) { apiService.confirmPhoto(any(), any()) }
     }

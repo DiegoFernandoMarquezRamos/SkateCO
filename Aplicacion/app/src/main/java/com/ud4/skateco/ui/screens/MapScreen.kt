@@ -1,5 +1,9 @@
 package com.ud4.skateco.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,9 +49,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -64,11 +71,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ud4.skateco.domain.model.BoundingBox
@@ -105,22 +114,64 @@ fun MapScreen(
     viewModel: MapViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.any { it }) {
+            viewModel.onMyLocationClick()
+        } else {
+            viewModel.onPermissionDenied()
+        }
+    }
+
+    LaunchedEffect(uiState.locationMessage) {
+        uiState.locationMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.onLocationMessageShown()
+        }
+    }
 
     MapScreenContent(
         uiState = uiState,
+        snackbarHostState = snackbarHostState,
         onSearchQueryChanged = viewModel::onSearchQueryChanged,
         onObstacleSelected = viewModel::onObstacleSelected,
         onSpotSelected = viewModel::onSpotSelected,
         onCameraBoundsChanged = viewModel::onCameraBoundsChanged,
         onSpotClick = onSpotClick,
         onCreateSpotClick = onCreateSpotClick,
+        onMyLocationClick = {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                viewModel.onMyLocationClick()
+            } else {
+                locationPermissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                )
+            }
+        },
         mapContent = {
             MapLibreMapView(
                 spots = uiState.spots,
                 selectedSpotId = uiState.selectedSpotId,
                 onSpotClick = viewModel::onSpotSelected,
                 onCameraBoundsChanged = viewModel::onCameraBoundsChanged,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                centerRequest = uiState.centerRequest,
+                onCenterRequestConsumed = viewModel::onCenterRequestConsumed
             )
         }
     )
@@ -129,12 +180,14 @@ fun MapScreen(
 @Composable
 internal fun MapScreenContent(
     uiState: MapUiState,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onSearchQueryChanged: (String) -> Unit,
     onObstacleSelected: (String) -> Unit,
     onSpotSelected: (String) -> Unit,
     onCameraBoundsChanged: (BoundingBox) -> Unit,
     onSpotClick: (String) -> Unit,
     onCreateSpotClick: () -> Unit,
+    onMyLocationClick: () -> Unit = {},
     mapContent: @Composable () -> Unit
 ) {
     val obstacleFilters = remember {
@@ -152,6 +205,7 @@ internal fun MapScreenContent(
 
     Scaffold(
         containerColor = AsphaltDark,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             Column(
                 horizontalAlignment = Alignment.End,
@@ -159,7 +213,7 @@ internal fun MapScreenContent(
                 modifier = Modifier.padding(bottom = 140.dp)
             ) {
                 SmallFloatingActionButton(
-                    onClick = { /* Centrar en GPS */ },
+                    onClick = onMyLocationClick,
                     containerColor = ConcreteSurface,
                     contentColor = TextWhite,
                     shape = RoundedCornerShape(12.dp)
