@@ -89,7 +89,7 @@ class DefaultSpotRemoteDataSource @Inject constructor(
             )
         )
 
-        var uploadedObjectKey: String? = createdDto.fotos.firstOrNull()?.objectKey
+        var uploadedPhotoUrl: String? = createdDto.fotos.firstOrNull()?.url
         val photoPath = spot.localPhotoPath
         if (!photoPath.isNullOrBlank()) {
             val photoFile = File(photoPath)
@@ -112,13 +112,13 @@ class DefaultSpotRemoteDataSource @Inject constructor(
                         pesoBytes = pesoBytes
                     )
                 )
-                uploadedObjectKey = confirmed.objectKey
+                uploadedPhotoUrl = confirmed.url ?: confirmed.objectKey
             }
         }
 
         return createdDto.toEntity().copy(
             localPhotoPath = spot.localPhotoPath,
-            remotePhotoUrl = uploadedObjectKey,
+            remotePhotoUrl = uploadedPhotoUrl,
             syncStatus = SyncStatus.SINCRONIZADO
         )
     }

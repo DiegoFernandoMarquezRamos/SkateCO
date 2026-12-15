@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
@@ -74,6 +75,7 @@ import com.ud4.skateco.domain.model.BoundingBox
 import com.ud4.skateco.domain.model.Spot
 import com.ud4.skateco.domain.model.SyncStatus
 import com.ud4.skateco.ui.components.MapLibreMapView
+import com.ud4.skateco.ui.components.SpotPhoto
 import com.ud4.skateco.ui.theme.AsphaltDark
 import com.ud4.skateco.ui.theme.ConcreteSurface
 import com.ud4.skateco.ui.theme.ConcreteSurfaceVariant
@@ -462,11 +464,19 @@ private fun SpotPreviewCard(
             Box(
                 modifier = Modifier
                     .size(80.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ConcreteSurfaceVariant),
+                    .clip(RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(text = "🛹", fontSize = 32.sp)
+                SpotPhoto(
+                    localPhotoPath = spot.localPhotoPath,
+                    remotePhotoUrl = spot.remotePhotoUrl,
+                    contentDescription = "Miniatura de ${spot.name}",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    placeholder = {
+                        Text(text = "🛹", fontSize = 32.sp)
+                    }
+                )
 
                 val statusColor = when (spot.groundState) {
                     "LISO" -> StatusSmooth
