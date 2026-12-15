@@ -29,4 +29,4 @@ jobs:
           cache-dependency-path: Backend/pom.xml
       - name: Run unit and integration tests
         working-directory: Backend
-        run: mvn test
+        run: mvn -B --no-transfer-progress test
