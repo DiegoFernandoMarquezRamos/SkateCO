@@ -8,14 +8,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -146,6 +150,38 @@ fun SkateCOApp(sessionManager: SessionManager) {
 
             // 2️⃣ Mapa principal
             composable<MapRoute> {
+                var showLoginRequiredDialog by remember { mutableStateOf(false) }
+
+                if (showLoginRequiredDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showLoginRequiredDialog = false },
+                        containerColor = ConcreteSurface,
+                        title = { Text("Inicia sesión para añadir spots") },
+                        text = {
+                            Text(
+                                "El modo invitado es de solo lectura. Inicia sesión o crea una cuenta para registrar spots y validarlos."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showLoginRequiredDialog = false
+                                    navController.navigate(LoginRoute) {
+                                        popUpTo(0) { inclusive = true }
+                                    }
+                                }
+                            ) {
+                                Text("Iniciar sesión", color = UrethaneLime)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showLoginRequiredDialog = false }) {
+                                Text("Ahora no", color = TextMuted)
+                            }
+                        }
+                    )
+                }
+
                 MapScreen(
                     onSpotClick = { spotId ->
                         navController.navigate(SpotDetailRoute(spotId))
@@ -153,6 +189,8 @@ fun SkateCOApp(sessionManager: SessionManager) {
                     onCreateSpotClick = {
                         if (userRole == UserRole.USER || userRole == UserRole.ADMIN) {
                             navController.navigate(CreateSpotRoute)
+                        } else {
+                            showLoginRequiredDialog = true
                         }
                     },
                     onProfileClick = {

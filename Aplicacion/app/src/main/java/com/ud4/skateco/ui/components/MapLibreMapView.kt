@@ -19,6 +19,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ud4.skateco.domain.model.BoundingBox
 import com.ud4.skateco.domain.model.Spot
+import com.ud4.skateco.ui.viewmodel.CenterRequest
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -48,6 +49,7 @@ private const val TAP_HITBOX_PX = 24f
 private const val WIDE_ZOOM_THRESHOLD = 4.5
 private const val WIDE_LON_SPAN_THRESHOLD = 120.0
 private const val MAX_CLUSTER_EXPANSION_ZOOM = 15.0
+private const val MY_LOCATION_ZOOM = 15.0
 
 private val WORLD_BOUNDING_BOX = BoundingBox(
     minLon = -180.0,
@@ -62,7 +64,9 @@ fun MapLibreMapView(
     selectedSpotId: String?,
     onSpotClick: (String) -> Unit,
     onCameraBoundsChanged: (BoundingBox) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    centerRequest: CenterRequest? = null,
+    onCenterRequestConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -105,6 +109,20 @@ fun MapLibreMapView(
             val source = style.getSourceAs<GeoJsonSource>(SPOTS_SOURCE_ID)
             source?.setGeoJson(buildFeatureCollection(spots, selectedSpotId))
         }
+    }
+
+    // Centrado en la ubicación real del usuario (botón "Mi Ubicación")
+    LaunchedEffect(centerRequest, mapLibreMap) {
+        val request = centerRequest ?: return@LaunchedEffect
+        val map = mapLibreMap ?: return@LaunchedEffect
+        map.animateCamera(
+            CameraUpdateFactory.newLatLngZoom(
+                LatLng(request.latitude, request.longitude),
+                MY_LOCATION_ZOOM
+            ),
+            600
+        )
+        onCenterRequestConsumed()
     }
 
     AndroidView(

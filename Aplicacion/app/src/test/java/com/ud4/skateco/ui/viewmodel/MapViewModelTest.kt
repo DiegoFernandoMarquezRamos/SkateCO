@@ -1,6 +1,8 @@
 package com.ud4.skateco.ui.viewmodel
 
 import app.cash.turbine.test
+import com.ud4.skateco.data.location.LocationProvider
+import com.ud4.skateco.data.location.LocationResult
 import com.ud4.skateco.domain.model.BoundingBox
 import com.ud4.skateco.domain.model.Spot
 import com.ud4.skateco.domain.model.SyncStatus
@@ -16,6 +18,8 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -26,6 +30,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 class MapViewModelTest {
 
     private lateinit var spotRepository: SpotRepository
+    private lateinit var locationProvider: LocationProvider
     private lateinit var spotsFlow: MutableStateFlow<List<Spot>>
 
     @BeforeEach
@@ -48,13 +53,15 @@ class MapViewModelTest {
             )
         )
         spotRepository = mockk()
+        locationProvider = mockk()
         every { spotRepository.observeSpots(any(), any()) } returns spotsFlow
         coEvery { spotRepository.refreshSpotsInBounds(any()) } returns Result.success(Unit)
+        coEvery { locationProvider.getCurrentLocation() } returns LocationResult.Success(40.4168, -3.7038)
     }
 
     @Test
     fun `camera bounds changes are debounced by 300ms and deduplicated`() = runTest {
-        val viewModel = MapViewModel(spotRepository)
+        val viewModel = MapViewModel(spotRepository, locationProvider)
 
         val bounds1 = BoundingBox(-3.72, 40.40, -3.68, 40.44)
         val bounds2 = BoundingBox(-3.73, 40.41, -3.69, 40.45)
@@ -79,7 +86,7 @@ class MapViewModelTest {
     @Test
     fun `uiState emits offline flag when refresh fails and keeps Room spots`() = runTest {
         coEvery { spotRepository.refreshSpotsInBounds(any()) } returns Result.failure(IllegalStateException("Offline"))
-        val viewModel = MapViewModel(spotRepository)
+        val viewModel = MapViewModel(spotRepository, locationProvider)
 
         viewModel.uiState.test {
             val initial = awaitItem()
@@ -95,6 +102,32 @@ class MapViewModelTest {
             val latest = expectMostRecentItem()
             assertTrue(latest.isOffline)
             assertEquals(1, latest.spots.size)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `onMyLocationClick emits centerRequest for real GPS and rejects mock locations`() = runTest {
+        val viewModel = MapViewModel(spotRepository, locationProvider)
+
+        viewModel.uiState.test {
+            awaitItem()
+            viewModel.onMyLocationClick()
+            advanceUntilIdle()
+            val centered = expectMostRecentItem()
+            assertNotNull(centered.centerRequest)
+            assertEquals(40.4168, centered.centerRequest!!.latitude)
+            assertEquals(-3.7038, centered.centerRequest!!.longitude)
+
+            viewModel.onCenterRequestConsumed()
+            coEvery { locationProvider.getCurrentLocation() } returns LocationResult.MockLocationRejected
+            viewModel.onMyLocationClick()
+            advanceUntilIdle()
+
+            val rejected = expectMostRecentItem()
+            assertNull(rejected.centerRequest)
+            assertNotNull(rejected.locationMessage)
+            assertTrue(rejected.locationMessage!!.contains("simulada", ignoreCase = true))
             cancelAndIgnoreRemainingEvents()
         }
     }

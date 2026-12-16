@@ -1,5 +1,12 @@
 package com.ud4.skateco.ui.screens
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,13 +29,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ud4.skateco.ui.components.SpotPhoto
 import com.ud4.skateco.ui.theme.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+import java.util.UUID
 import com.ud4.skateco.ui.viewmodel.CreateSpotUiState
 import com.ud4.skateco.ui.viewmodel.CreateSpotViewModel
 
@@ -45,9 +63,62 @@ fun CreateSpotScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
     LaunchedEffect(uiState.savedSpotId) {
         uiState.savedSpotId?.let { savedId ->
             onSpotSaved(savedId)
+        }
+    }
+
+    // Permiso de ubicación (GPS real, RF-07). Nunca se usan coordenadas simuladas.
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.any { it }) {
+            viewModel.refreshLocation()
+        } else {
+            viewModel.onPermissionDenied()
+        }
+    }
+
+    val requestLocation = {
+        if (hasLocationPermission(context)) {
+            viewModel.refreshLocation()
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        requestLocation()
+    }
+
+    // Selector de galería (Photo Picker del sistema, sin permisos de almacenamiento)
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            coroutineScope.launch {
+                try {
+                    val tempFile = copyPickedImageToCache(context, uri)
+                    val outputFile = File(
+                        File(context.filesDir, "spots").apply { mkdirs() },
+                        "spot_${UUID.randomUUID()}.webp"
+                    )
+                    viewModel.processPhoto(tempFile, outputFile)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    viewModel.onPhotoPickFailed("No se pudo leer la imagen seleccionada")
+                }
+            }
         }
     }
 
@@ -58,9 +129,32 @@ fun CreateSpotScreen(
         onDescriptionChanged = viewModel::onDescriptionChanged,
         onGroundStateSelected = viewModel::onGroundStateSelected,
         onToggleObstacle = viewModel::onToggleObstacle,
+        onPickPhotoClick = {
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        },
+        onRefreshLocationClick = { requestLocation() },
         onSaveClick = { viewModel.saveSpot() }
     )
 }
+
+private fun hasLocationPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
+
+private suspend fun copyPickedImageToCache(context: Context, uri: Uri): File =
+    withContext(Dispatchers.IO) {
+        val tempFile = File(context.cacheDir, "pick_${UUID.randomUUID()}.tmp")
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw java.io.IOException("No se pudo abrir la imagen seleccionada")
+        input.use { source ->
+            tempFile.outputStream().use { target -> source.copyTo(target) }
+        }
+        tempFile
+    }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -71,13 +165,15 @@ internal fun CreateSpotScreenContent(
     onDescriptionChanged: (String) -> Unit,
     onGroundStateSelected: (String) -> Unit,
     onToggleObstacle: (String) -> Unit,
+    onPickPhotoClick: () -> Unit,
+    onRefreshLocationClick: () -> Unit,
     onSaveClick: () -> Unit
 ) {
     val spotName = uiState.name
     val spotDescription = uiState.description
     val selectedGroundState = uiState.groundState
     val selectedObstacles = uiState.selectedObstacles
-    var hasPhotoSelected by rememberSaveable { mutableStateOf(true) }
+    val hasPhotoSelected = uiState.localPhotoPath != null
 
     // Catálogo inmutable de tipos_obstaculo de PostgreSQL
     val availableObstacles = remember {
@@ -177,7 +273,7 @@ internal fun CreateSpotScreenContent(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { hasPhotoSelected = !hasPhotoSelected },
+                    .clickable(enabled = !uiState.isProcessingPhoto) { onPickPhotoClick() },
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = ConcreteSurface
@@ -225,23 +321,49 @@ internal fun CreateSpotScreenContent(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
+                                .size(if (hasPhotoSelected) 120.dp else 56.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(ConcreteSurfaceVariant),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (hasPhotoSelected) Icons.Default.CheckCircle else Icons.Default.AddAPhoto,
-                                contentDescription = "Añadir Foto",
-                                tint = if (hasPhotoSelected) UrethaneLime else TextWhite,
-                                modifier = Modifier.size(28.dp)
-                            )
+                            when {
+                                uiState.isProcessingPhoto -> CircularProgressIndicator(
+                                    modifier = Modifier.size(28.dp),
+                                    color = UrethaneLime,
+                                    strokeWidth = 2.dp
+                                )
+                                hasPhotoSelected -> SpotPhoto(
+                                    localPhotoPath = uiState.localPhotoPath,
+                                    remotePhotoUrl = null,
+                                    contentDescription = "Vista previa de la foto del spot",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                    placeholder = {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = "Foto seleccionada",
+                                            tint = UrethaneLime,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                )
+                                else -> Icon(
+                                    imageVector = Icons.Default.AddAPhoto,
+                                    contentDescription = "Añadir Foto",
+                                    tint = TextWhite,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Text(
-                            text = if (hasPhotoSelected) "1 Foto Seleccionada (spot_colon_01.webp)" else "Tocar para capturar o subir evidencia",
+                            text = when {
+                                uiState.isProcessingPhoto -> "Analizando y optimizando la foto..."
+                                hasPhotoSelected -> "Foto lista (WebP sin metadatos). Toca para cambiarla"
+                                else -> "Tocar para elegir una foto de la galería"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             color = TextWhite,
                             fontWeight = FontWeight.Bold
@@ -250,10 +372,19 @@ internal fun CreateSpotScreenContent(
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = "Edge AI clasificará automáticamente los bordillos y escalones",
+                            text = "Edge AI descarta imágenes vacías y se eliminan GPS/EXIF antes de subirla",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextMuted
                         )
+
+                        uiState.errorMessage?.let { error ->
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DangerRed
+                            )
+                        }
                     }
                 }
             }
@@ -434,17 +565,40 @@ internal fun CreateSpotScreenContent(
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Coordenadas fijadas automáticamente por GPS",
+                            text = if (uiState.hasCoordinates) {
+                                "Coordenadas fijadas por GPS real"
+                            } else {
+                                "Ubicación GPS pendiente"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = TextWhite,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Lat: 40.4250, Long: -3.6900 (Madrid Centro)",
+                            text = when {
+                                uiState.isLocating -> "Obteniendo ubicación..."
+                                uiState.hasCoordinates -> String.format(
+                                    Locale.US,
+                                    "Lat: %.5f, Long: %.5f",
+                                    uiState.latitude,
+                                    uiState.longitude
+                                )
+                                else -> uiState.locationError ?: "Pulsa reintentar para obtener tu posición"
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextMuted
+                            color = if (!uiState.hasCoordinates && uiState.locationError != null) DangerRed else TextMuted
+                        )
+                    }
+                    TextButton(
+                        onClick = onRefreshLocationClick,
+                        enabled = !uiState.isLocating
+                    ) {
+                        Text(
+                            text = if (uiState.hasCoordinates) "Actualizar" else "Reintentar",
+                            color = UrethaneLime,
+                            style = MaterialTheme.typography.labelMedium
                         )
                     }
                 }
@@ -469,6 +623,8 @@ fun CreateSpotScreenPreview() {
             onDescriptionChanged = {},
             onGroundStateSelected = {},
             onToggleObstacle = {},
+            onPickPhotoClick = {},
+            onRefreshLocationClick = {},
             onSaveClick = {}
         )
     }
