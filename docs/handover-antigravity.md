@@ -1,11 +1,9 @@
 # Handover Diario — SkateCO (SCO)
 
 ## Foco actual
-- MVP local operativo de **SkateCO (SCO)** en rama `dev` (Backend Spring Boot + PostGIS Docker + Swagger UI + Cliente Android conectado por USB `adb reverse`), manteniendo el despliegue en Google Cloud aparcado.
-- **Próximos pasos (Sprint 3):**
-  - Añadir flujo/botón de registro en `LoginScreen` (el método `LoginViewModel.register()` ya existe).
-  - Conectar en Retrofit la validación GPS (`POST /api/spots/{id}/validaciones`) y moderación `ADMIN` desde `SpotDetailViewModel` y `ProfileViewModel`.
-  - Añadir servicio `localstack` a `Backend/docker-compose.yml` para pruebas interactivas de subida de fotos WebP en local.
+- **Bloque 1 (`VISTA-04` Real + `Mi Ubicación` + diálogo `GUEST` en `+`)** completado y verificado en `dev` (commit `04fd071`, 39/39 tests Android en verde + `:app:assembleDebug` OK; Backend 12/12 en verde).
+- **Siguiente bloque acordado:** **Bloque 2 (`VISTA-03` Real:** `SpotDetail`, validación GPS `ST_DWithin`, `Cómo llegar` y `PATCH`/`DELETE` de spot), seguido de **Bloque 3 (`VISTA-05` Real:** perfil, cierre de sesión, gestión de cuenta y moderación `ADMIN`).
+- Despliegue en Google Cloud aparcado; prioridad absoluta a desarrollo local (Docker Compose, Testcontainers, LocalStack) y QA.
 
 ## Decisiones vigentes
 - **Fuente de verdad:** [`docs/Analisis_Funcional_SCO.md`](Analisis_Funcional_SCO.md), [`docs/api-contracts.md`](api-contracts.md), este handover y las reglas de rol en `docs/roles/`; ignorar el anteproyecto anterior.
